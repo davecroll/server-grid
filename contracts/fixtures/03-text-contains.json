@@ -1,0 +1,30 @@
+{
+  "description": "Simple text filter 'contains'.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "trader": {
+        "filterType": "text",
+        "type": "contains",
+        "filter": "smith"
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "condition",
+      "column": "trader",
+      "operator": "contains",
+      "value": "smith"
+    }
+  }
+}

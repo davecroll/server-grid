@@ -1,0 +1,8 @@
+.trader { padding: 20px 28px; font-size: 14px; max-width: 720px; }
+.trader a { color: #1a56db; text-decoration: none; }
+.trader h1 { margin: 12px 0 16px; font-size: 24px; }
+.trader h1 small { color: #888; font-weight: 400; font-size: 15px; }
+.trader dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0 0 18px; }
+.trader dt { color: #666; }
+.trader dd { margin: 0; font-variant-numeric: tabular-nums; }
+.trader .note { color: #666; font-size: 13px; }

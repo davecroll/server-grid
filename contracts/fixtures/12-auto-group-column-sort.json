@@ -1,0 +1,56 @@
+{
+  "description": "Sorting the auto group column sorts every group column the same way; other sorts follow.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [
+      {
+        "id": "currency",
+        "displayName": "Currency",
+        "field": "currency"
+      },
+      {
+        "id": "status",
+        "displayName": "Status",
+        "field": "status"
+      }
+    ],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {},
+    "sortModel": [
+      {
+        "colId": "ag-Grid-AutoColumn",
+        "sort": "desc"
+      },
+      {
+        "colId": "quantity",
+        "sort": "asc"
+      }
+    ]
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "sort": [
+      {
+        "column": "currency",
+        "direction": "desc"
+      },
+      {
+        "column": "status",
+        "direction": "desc"
+      },
+      {
+        "column": "quantity",
+        "direction": "asc"
+      }
+    ],
+    "groupBy": [
+      "currency",
+      "status"
+    ]
+  }
+}

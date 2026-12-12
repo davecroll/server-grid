@@ -1,0 +1,41 @@
+@page "/traders/{Id:int}"
+@inject TraderDirectory Traders
+
+<PageTitle>@(_trader?.Name ?? "Trader")</PageTitle>
+
+<div class="trader">
+    <a href="grids/trades">← Trades</a>
+    @if (_trader is null)
+    {
+        <p>@(_loaded ? $"There is no trader #{Id}." : "Loading…")</p>
+    }
+    else
+    {
+        <h1>@_trader.Name <small>#@_trader.Id</small></h1>
+        <dl>
+            <dt>Trades</dt><dd>@_trader.Trades.ToString("N0")</dd>
+            <dt>Counterparties</dt><dd>@_trader.Counterparties.ToString("N0")</dd>
+            <dt>Notional (all currencies)</dt><dd>@_trader.Notional.ToString("N2")</dd>
+            <dt>First trade</dt><dd>@_trader.FirstTrade</dd>
+            <dt>Last trade</dt><dd>@_trader.LastTrade</dd>
+        </dl>
+        <p class="note">
+            A stub page for the trader links in the trade grids, read with one SQL query (the Next.js app gets the same
+            data from <code>/api/traders/{id}</code>).
+        </p>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private TraderSummary? _trader;
+    private bool _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loaded = false;
+        _trader = await Traders.FindAsync(Id);
+        _loaded = true;
+    }
+}

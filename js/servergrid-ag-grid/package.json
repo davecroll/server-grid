@@ -1,0 +1,44 @@
+{
+  "name": "@servergrid/ag-grid",
+  "version": "0.1.0",
+  "description": "AG Grid Enterprise (Server-Side Row Model) bindings for ServerGrid ASP.NET APIs",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "ag-grid-community": ">=37.0.0",
+    "ag-grid-enterprise": ">=37.0.0",
+    "ag-grid-react": ">=37.0.0",
+    "react": ">=18.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ag-grid-react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "ag-grid-community": "37.0.0",
+    "ag-grid-enterprise": "37.0.0",
+    "ag-grid-react": "37.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

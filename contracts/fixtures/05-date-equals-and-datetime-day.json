@@ -1,0 +1,48 @@
+{
+  "description": "Date filter equals on a date column, and a date-only greaterThan on a dateTime column (whole-day semantics). AG Grid's 'YYYY-MM-DD hh:mm:ss' becomes 'YYYY-MM-DD'.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "tradeDate": {
+        "filterType": "date",
+        "type": "equals",
+        "dateFrom": "2024-03-01 00:00:00",
+        "dateTo": null
+      },
+      "bookedAt": {
+        "filterType": "date",
+        "type": "greaterThan",
+        "dateFrom": "2024-02-15 00:00:00",
+        "dateTo": null
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "and",
+      "filters": [
+        {
+          "type": "condition",
+          "column": "tradeDate",
+          "operator": "equalTo",
+          "value": "2024-03-01"
+        },
+        {
+          "type": "condition",
+          "column": "bookedAt",
+          "operator": "greaterThan",
+          "value": "2024-02-15"
+        }
+      ]
+    }
+  }
+}

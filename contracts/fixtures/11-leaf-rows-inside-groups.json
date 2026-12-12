@@ -1,0 +1,78 @@
+{
+  "description": "Leaf rows of EMEA / FX with a filter and sort.",
+  "agGridRequest": {
+    "startRow": 200,
+    "endRow": 300,
+    "rowGroupCols": [
+      {
+        "id": "region",
+        "displayName": "Region",
+        "field": "region"
+      },
+      {
+        "id": "desk",
+        "displayName": "Desk",
+        "field": "desk"
+      }
+    ],
+    "valueCols": [
+      {
+        "id": "notional",
+        "displayName": "Notional",
+        "field": "notional",
+        "aggFunc": "sum"
+      }
+    ],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [
+      "EMEA",
+      "FX"
+    ],
+    "filterModel": {
+      "side": {
+        "filterType": "set",
+        "values": [
+          "Sell"
+        ]
+      }
+    },
+    "sortModel": [
+      {
+        "colId": "tradeDate",
+        "sort": "desc"
+      }
+    ]
+  },
+  "query": {
+    "startRow": 200,
+    "endRow": 300,
+    "filter": {
+      "type": "set",
+      "column": "side",
+      "values": [
+        "Sell"
+      ]
+    },
+    "sort": [
+      {
+        "column": "tradeDate",
+        "direction": "desc"
+      }
+    ],
+    "groupBy": [
+      "region",
+      "desk"
+    ],
+    "groupKeys": [
+      "EMEA",
+      "FX"
+    ],
+    "aggregates": [
+      {
+        "column": "notional",
+        "func": "sum"
+      }
+    ]
+  }
+}

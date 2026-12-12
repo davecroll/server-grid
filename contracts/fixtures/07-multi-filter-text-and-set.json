@@ -1,0 +1,89 @@
+{
+  "description": "Multi filter (text condition + set) on one column is the AND of its non-null sub-models; nested ANDs flatten.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "counterparty": {
+        "filterType": "multi",
+        "filterModels": [
+          {
+            "filterType": "text",
+            "type": "startsWith",
+            "filter": "B"
+          },
+          {
+            "filterType": "set",
+            "values": [
+              "Barclays",
+              "BNP Paribas"
+            ]
+          }
+        ]
+      },
+      "desk": {
+        "filterType": "multi",
+        "filterModels": [
+          null,
+          {
+            "filterType": "set",
+            "values": [
+              "FX",
+              "Rates"
+            ]
+          }
+        ]
+      },
+      "side": {
+        "filterType": "set",
+        "values": [
+          "Buy"
+        ]
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "and",
+      "filters": [
+        {
+          "type": "condition",
+          "column": "counterparty",
+          "operator": "startsWith",
+          "value": "B"
+        },
+        {
+          "type": "set",
+          "column": "counterparty",
+          "values": [
+            "Barclays",
+            "BNP Paribas"
+          ]
+        },
+        {
+          "type": "set",
+          "column": "desk",
+          "values": [
+            "FX",
+            "Rates"
+          ]
+        },
+        {
+          "type": "set",
+          "column": "side",
+          "values": [
+            "Buy"
+          ]
+        }
+      ]
+    }
+  }
+}

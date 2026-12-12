@@ -1,0 +1,72 @@
+{
+  "description": "Top group level: groupBy from rowGroupCols, aggregates from valueCols (unsupported agg funcs like 'first' are dropped).",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [
+      {
+        "id": "region",
+        "displayName": "Region",
+        "field": "region"
+      },
+      {
+        "id": "desk",
+        "displayName": "Desk",
+        "field": "desk"
+      }
+    ],
+    "valueCols": [
+      {
+        "id": "notional",
+        "displayName": "Notional",
+        "field": "notional",
+        "aggFunc": "sum"
+      },
+      {
+        "id": "price",
+        "displayName": "Price",
+        "field": "price",
+        "aggFunc": "avg"
+      },
+      {
+        "id": "quantity",
+        "displayName": "Quantity",
+        "field": "quantity",
+        "aggFunc": "first"
+      },
+      {
+        "id": "commission",
+        "displayName": "Commission",
+        "field": "commission",
+        "aggFunc": "max"
+      }
+    ],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {},
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "groupBy": [
+      "region",
+      "desk"
+    ],
+    "aggregates": [
+      {
+        "column": "notional",
+        "func": "sum"
+      },
+      {
+        "column": "price",
+        "func": "avg"
+      },
+      {
+        "column": "commission",
+        "func": "max"
+      }
+    ]
+  }
+}

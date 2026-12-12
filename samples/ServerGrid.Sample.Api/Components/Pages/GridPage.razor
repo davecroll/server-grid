@@ -1,0 +1,42 @@
+@page "/grids/{Id}"
+@inject IGridRegistry Registry
+
+<PageTitle>@Id</PageTitle>
+
+<div class="page">
+    <header class="page-header">
+        <a href="">← Grids</a>
+        <nav>
+            @foreach (var other in Registry.GridIds.Order())
+            {
+                <a class="@(other == Id ? "active" : null)" href="grids/@other">@other</a>
+            }
+        </nav>
+        <p>Blazor Interactive Server: rows are rendered on the server and only HTML diffs cross the wire.</p>
+    </header>
+
+    @if (Registry.Find(Id)?.RowType == typeof(Trade))
+    {
+        <ServerGrid TItem="Trade" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30">
+            <GridColumn Property="@(t => t.Side)">
+                <CellTemplate>
+                    <span class="side side-@context.Side.ToString().ToLowerInvariant()">@context.Side</span>
+                </CellTemplate>
+            </GridColumn>
+            <GridColumn Property="@(t => t.Status)">
+                <CellTemplate>
+                    <span class="status status-@context.Status.ToString().ToLowerInvariant()">@context.Status</span>
+                </CellTemplate>
+            </GridColumn>
+        </ServerGrid>
+    }
+    else
+    {
+        @* Any other grid, with columns straight from its schema. *@
+        <ServerGrid TItem="object" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30" />
+    }
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+}

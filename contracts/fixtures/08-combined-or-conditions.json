@@ -1,0 +1,85 @@
+{
+  "description": "Combined models: OR of two text conditions, AND of two number conditions (flattened into the top-level AND).",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "ticker": {
+        "filterType": "text",
+        "operator": "OR",
+        "conditions": [
+          {
+            "filterType": "text",
+            "type": "equals",
+            "filter": "AAPL"
+          },
+          {
+            "filterType": "text",
+            "type": "endsWith",
+            "filter": "T"
+          }
+        ]
+      },
+      "quantity": {
+        "filterType": "number",
+        "operator": "AND",
+        "conditions": [
+          {
+            "filterType": "number",
+            "type": "greaterThan",
+            "filter": 100
+          },
+          {
+            "filterType": "number",
+            "type": "lessThanOrEqual",
+            "filter": 10000
+          }
+        ]
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "and",
+      "filters": [
+        {
+          "type": "or",
+          "filters": [
+            {
+              "type": "condition",
+              "column": "ticker",
+              "operator": "equalTo",
+              "value": "AAPL"
+            },
+            {
+              "type": "condition",
+              "column": "ticker",
+              "operator": "endsWith",
+              "value": "T"
+            }
+          ]
+        },
+        {
+          "type": "condition",
+          "column": "quantity",
+          "operator": "greaterThan",
+          "value": 100
+        },
+        {
+          "type": "condition",
+          "column": "quantity",
+          "operator": "lessThanOrEqual",
+          "value": 10000
+        }
+      ]
+    }
+  }
+}

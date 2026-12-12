@@ -1,0 +1,38 @@
+{
+  "description": "An empty-string group key (AG Grid's blank group) becomes null.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [
+      {
+        "id": "trader",
+        "displayName": "Trader",
+        "field": "trader"
+      },
+      {
+        "id": "ticker",
+        "displayName": "Ticker",
+        "field": "ticker"
+      }
+    ],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [
+      ""
+    ],
+    "filterModel": {},
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "groupBy": [
+      "trader",
+      "ticker"
+    ],
+    "groupKeys": [
+      null
+    ]
+  }
+}

@@ -1,0 +1,143 @@
+using System.Security.Claims;
+
+namespace ServerGrid;
+
+/// <summary>Request-size guardrails applied to every query before it reaches a data source.</summary>
+public sealed record GridLimits
+{
+    public static GridLimits Default { get; } = new();
+
+    public int MaxBlockSize { get; init; } = 1000;
+    public int MaxValues { get; init; } = 5000;
+    public int MaxGroupDepth { get; init; } = 6;
+    public int MaxFilterNodes { get; init; } = 200;
+    public int MaxSetValues { get; init; } = 10_000;
+    public int MaxQuickSearchLength { get; init; } = 200;
+}
+
+/// <summary>
+/// A registered grid: its schema, data source and policies. Both the HTTP endpoints and the Blazor component go
+/// through <see cref="GetRowsAsync"/>/<see cref="GetValuesAsync"/>, which validate and normalise queries first.
+/// </summary>
+public sealed class GridDefinition
+{
+    public required GridSchema Schema { get; init; }
+    public required IGridDataSource DataSource { get; init; }
+    public IGridRowAccessor RowAccessor { get; init; } = DictionaryRowAccessor.Instance;
+
+    /// <summary>CLR type of leaf rows returned by the source, when known (typed front ends check it up front).</summary>
+    public Type? RowType { get; init; }
+
+    /// <summary>
+    /// Cache partition for a caller. By default every caller shares one partition: caches are a read model of the
+    /// data, not per-user state. Return a tenant id when tenants' data truly lives apart (e.g. a database per tenant).
+    /// </summary>
+    public Func<ClaimsPrincipal, IServiceProvider, string>? PartitionBy { get; init; }
+
+    /// <summary>Authorization policy name, or "" for "any authenticated user". Null means anonymous access.</summary>
+    public string? AuthorizationPolicy { get; init; }
+
+    public GridLimits Limits { get; init; } = GridLimits.Default;
+
+    /// <summary>
+    /// Creates a memory cache over <see cref="DataSource"/>, used when the grid is registered with
+    /// <c>WithMemoryCache()</c>. Set by grid builders that know how to hold their rows in memory; null when the grid
+    /// cannot be cached (or already runs in memory).
+    /// </summary>
+    public Func<GridCacheOptions, IGridDataSource>? CreateMemoryCache { get; init; }
+
+    public string Id => Schema.Id;
+
+    /// <summary>A copy of this grid served from a memory cache over its source.</summary>
+    public GridDefinition WithMemoryCache(GridCacheOptions options)
+    {
+        if (CreateMemoryCache is null)
+            throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory, or its source does not support caching.");
+        return new GridDefinition
+        {
+            Schema = Schema,
+            DataSource = CreateMemoryCache(options),
+            RowAccessor = RowAccessor,
+            RowType = RowType,
+            PartitionBy = PartitionBy,
+            AuthorizationPolicy = AuthorizationPolicy,
+            Limits = Limits,
+        };
+    }
+
+    public GridContext CreateContext(IServiceProvider services, ClaimsPrincipal user)
+    {
+        var partition = PartitionBy?.Invoke(user, services) ?? "";
+        return new GridContext(Id, services, user, partition);
+    }
+
+    public ValueTask<GridRowsResult> GetRowsAsync(GridQuery query, GridContext context, CancellationToken cancellationToken = default) =>
+        DataSource.GetRowsAsync(GridQueryNormalizer.Normalize(query, Schema, Limits), context, cancellationToken);
+
+    public ValueTask<GridValuesResult> GetValuesAsync(GridValuesQuery query, GridContext context, CancellationToken cancellationToken = default) =>
+        DataSource.GetValuesAsync(GridQueryNormalizer.Normalize(query, Schema, Limits), context, cancellationToken);
+
+    /// <summary>Validates a filter against this grid (columns, operators, values) and converts its values. Throws <see cref="GridQueryException"/>.</summary>
+    public GridFilter? NormalizeFilter(GridFilter? filter) => GridQueryNormalizer.NormalizeFilter(filter, Schema, Limits);
+}
+
+/// <summary>Looks up registered grids by id.</summary>
+public interface IGridRegistry
+{
+    IReadOnlyCollection<string> GridIds { get; }
+    GridDefinition? Find(string id);
+}
+
+/// <summary>
+/// One grid, registered in DI on its own (<c>services.AddGrid&lt;TradesGrid&gt;()</c>), typically by the feature that
+/// owns it. Implementations are singletons created by DI, so they can take constructor dependencies.
+/// <see cref="Build"/> runs once, lazily, on first use.
+/// </summary>
+public interface IGridConfiguration
+{
+    string Id { get; }
+    GridDefinition Build(IServiceProvider services);
+}
+
+/// <summary>Grid configuration from a delegate (<c>services.AddGrid("id", sp =&gt; ...)</c>).</summary>
+public sealed class DelegateGridConfiguration(string id, Func<IServiceProvider, GridDefinition> build) : IGridConfiguration
+{
+    public string Id => id;
+    public GridDefinition Build(IServiceProvider services) => build(services);
+}
+
+public sealed class GridRegistry : IGridRegistry
+{
+    private readonly Dictionary<string, Lazy<GridDefinition>> _grids = new(StringComparer.OrdinalIgnoreCase);
+
+    public GridRegistry(IEnumerable<IGridConfiguration> configurations, IEnumerable<GridCacheRegistration> caches, IServiceProvider services)
+    {
+        var cacheList = caches.ToList();
+        foreach (var configuration in configurations)
+        {
+            var cache = cacheList.LastOrDefault(c => c.Matches(configuration));
+            var lazy = new Lazy<GridDefinition>(() =>
+            {
+                var definition = configuration.Build(services);
+                if (!string.Equals(definition.Id, configuration.Id, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Grid configuration '{configuration.Id}' built a definition with id '{definition.Id}'.");
+                return cache is null ? definition : definition.WithMemoryCache(cache.Options);
+            }, LazyThreadSafetyMode.ExecutionAndPublication);
+            if (!_grids.TryAdd(configuration.Id, lazy)) throw new InvalidOperationException($"Grid '{configuration.Id}' is registered twice.");
+        }
+    }
+
+    public IReadOnlyCollection<string> GridIds => _grids.Keys;
+
+    public GridDefinition? Find(string id) => _grids.TryGetValue(id, out var lazy) ? lazy.Value : null;
+}
+
+/// <summary>Thrown for invalid queries (unknown columns, bad values, limits exceeded). Hosts map it to HTTP 400.</summary>
+public sealed class GridQueryException(string message) : Exception(message)
+{
+    /// <summary>Key of the column the problem concerns, when there is one.</summary>
+    public string? Column { get; init; }
+
+    /// <summary>The offending value, when the problem is a value that could not be converted.</summary>
+    public object? Value { get; init; }
+}

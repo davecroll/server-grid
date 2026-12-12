@@ -1,0 +1,270 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ServerGrid.Linq;
+
+/// <summary>Settings for a grid served from memory.</summary>
+public sealed class InMemoryGridOptions : GridCacheOptions
+{
+    /// <summary>Comparer for sorting text columns. Ordinal is far faster than culture-aware comparison on large sets.</summary>
+    public IComparer<string> StringSortComparer { get; set; } = StringComparer.OrdinalIgnoreCase;
+
+    internal static InMemoryGridOptions From(GridCacheOptions options) => options as InMemoryGridOptions ?? new()
+    {
+        RefreshInterval = options.RefreshInterval,
+        MaxCachedViews = options.MaxCachedViews,
+    };
+}
+
+/// <summary>
+/// Serves a grid from memory. Data comes from a loader, run once per cache partition (shared by all callers unless
+/// the grid partitions by tenant) in its own DI scope, and refreshed in the background. Filtered/sorted views and
+/// group lists are cached, so scrolling is an array slice. As a memory cache over another source, quick searches
+/// are sent to that source instead, so search behaves the same with or without the cache.
+/// </summary>
+public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheControl
+{
+    private readonly Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> _loader;
+    private readonly InMemoryGridOptions _options;
+    private readonly StringSharing<T>? _strings;
+    private readonly IGridDataSource? _searchSource;
+    private readonly ConcurrentDictionary<string, Partition> _partitions = new();
+
+    /// <summary>Serves the rows <paramref name="loader"/> returns. The rows belong to the grid: equal strings in text columns are shared.</summary>
+    public InMemoryGridDataSource(GridColumnMap<T> columns, Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> loader, InMemoryGridOptions? options = null)
+        : this(columns, loader, options, shareStrings: true, searchSource: null) { }
+
+    /// <summary>Serves a fixed collection, used as is.</summary>
+    public InMemoryGridDataSource(GridColumnMap<T> columns, IEnumerable<T> items, InMemoryGridOptions? options = null)
+        : this(columns, (_, _) => Task.FromResult<IReadOnlyList<T>>(items as T[] ?? items.ToArray()), options, shareStrings: false, searchSource: null) { }
+
+    /// <summary>A memory cache over <paramref name="source"/>: every row is loaded from it once; quick searches go to it.</summary>
+    public static InMemoryGridDataSource<T> Over(IGridDataSource source, GridColumnMap<T> columns, GridCacheOptions? options = null)
+    {
+        async Task<IReadOnlyList<T>> LoadAll(GridContext context, CancellationToken cancellationToken)
+        {
+            var all = await source.GetRowsAsync(new GridQuery { StartRow = 0, EndRow = int.MaxValue, IncludeRowCount = false }, context, cancellationToken);
+            return (all.Rows ?? []).Cast<T>().ToArray();
+        }
+        return new InMemoryGridDataSource<T>(columns, LoadAll, InMemoryGridOptions.From(options ?? new GridCacheOptions()), shareStrings: true, searchSource: source);
+    }
+
+    private InMemoryGridDataSource(GridColumnMap<T> columns, Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> loader,
+        InMemoryGridOptions? options, bool shareStrings, IGridDataSource? searchSource)
+    {
+        Columns = columns;
+        _loader = loader;
+        _options = options ?? new InMemoryGridOptions();
+        _strings = shareStrings ? new StringSharing<T>(columns) : null;
+        _searchSource = searchSource;
+    }
+
+    public GridColumnMap<T> Columns { get; }
+    public GridCapabilities Capabilities => GridCapabilities.All;
+
+    public async ValueTask<GridRowsResult> GetRowsAsync(GridQuery query, GridContext context, CancellationToken cancellationToken)
+    {
+        if (query.QuickSearch is not null && _searchSource is not null)
+            return await _searchSource.GetRowsAsync(query, context, cancellationToken);
+        var engine = await GetEngineAsync(context, cancellationToken);
+        return await engine.GetRowsAsync(query, cancellationToken);
+    }
+
+    public async ValueTask<GridValuesResult> GetValuesAsync(GridValuesQuery query, GridContext context, CancellationToken cancellationToken)
+    {
+        if (query.QuickSearch is not null && _searchSource is not null)
+            return await _searchSource.GetValuesAsync(query, context, cancellationToken);
+        var engine = await GetEngineAsync(context, cancellationToken);
+        return await engine.GetValuesAsync(query, cancellationToken);
+    }
+
+    public void Invalidate(string? partition = null)
+    {
+        if (partition is null) _partitions.Clear();
+        else _partitions.TryRemove(partition, out _);
+        (_searchSource as IGridCacheControl)?.Invalidate(partition);
+    }
+
+    /// <summary>The engine for the caller's partition, loading or refreshing data as needed.</summary>
+    internal async Task<InMemoryGridEngine<T>> GetEngineAsync(GridContext context, CancellationToken cancellationToken)
+    {
+        var partition = _partitions.GetOrAdd(context.Partition, _ => new Partition());
+        var current = partition.Current;
+        if (current is not null)
+        {
+            if (_options.RefreshInterval is { } interval && DateTimeOffset.UtcNow - current.LoadedAt > interval)
+                _ = partition.StartLoad(() => LoadAsync(context)); // stale-while-revalidate
+            return current.Engine;
+        }
+        var loaded = await partition.StartLoad(() => LoadAsync(context)).WaitAsync(cancellationToken);
+        return loaded.Engine;
+    }
+
+    private async Task<Snapshot> LoadAsync(GridContext context)
+    {
+        // Own DI scope: the load outlives (and must not depend on) the request or circuit that triggered it.
+        var scopeFactory = context.Services.GetService<IServiceScopeFactory>();
+        await using var scope = scopeFactory?.CreateAsyncScope();
+        var loadContext = scope is { } s ? context.WithServices(s.ServiceProvider) : context;
+        var items = await _loader(loadContext, CancellationToken.None);
+        var array = items as T[] ?? items.ToArray();
+        _strings?.Apply(array);
+        return new Snapshot(new InMemoryGridEngine<T>(Columns, array, _options), DateTimeOffset.UtcNow);
+    }
+
+    private sealed record Snapshot(InMemoryGridEngine<T> Engine, DateTimeOffset LoadedAt);
+
+    private sealed class Partition
+    {
+        private readonly Lock _lock = new();
+        private Task<Snapshot>? _loading;
+        public Snapshot? Current { get; private set; }
+
+        public Task<Snapshot> StartLoad(Func<Task<Snapshot>> load)
+        {
+            lock (_lock)
+            {
+                if (_loading is not null) return _loading;
+                var task = Task.Run(load);
+                _loading = task;
+                task.ContinueWith(t =>
+                {
+                    lock (_lock)
+                    {
+                        if (t.IsCompletedSuccessfully) Current = t.Result;
+                        _loading = null;
+                    }
+                }, TaskScheduler.Default);
+                return task;
+            }
+        }
+    }
+}
+
+/// <summary>Query execution over one immutable array of items, with small LRU caches of views and group lists.</summary>
+internal sealed class InMemoryGridEngine<T>
+{
+    private readonly T[] _items;
+    private readonly InMemoryGridOptions _options;
+    private readonly GridExpressionBuilder<T> _builder;
+    private readonly LruCache<Task<T[]>> _views;
+    private readonly LruCache<Task<List<GridGroupRow>>> _groups;
+
+    public InMemoryGridEngine(GridColumnMap<T> columns, T[] items, InMemoryGridOptions options)
+    {
+        Columns = columns;
+        _items = items;
+        _options = options;
+        _builder = new GridExpressionBuilder<T>(columns, OrdinalIgnoreCaseMatcher.Instance, ExpressionTarget.InMemory);
+        _views = new LruCache<Task<T[]>>(options.MaxCachedViews);
+        _groups = new LruCache<Task<List<GridGroupRow>>>(options.MaxCachedViews);
+    }
+
+    public GridColumnMap<T> Columns { get; }
+    public int Count => _items.Length;
+
+    public async Task<GridRowsResult> GetRowsAsync(GridQuery query, CancellationToken cancellationToken)
+    {
+        if (query.IsGroupLevel)
+        {
+            var groupColumn = Columns[query.GroupColumn!];
+            var aggregates = query.Aggregates.Select(a => (Columns[a.Column], a.Func)).ToList();
+            var groups = await _groups.GetOrAdd($"{query.ViewKey()}|{query.AggregatesKey()}", async () =>
+            {
+                var rows = await GetViewAsync(query.EffectiveFilter(), query.QuickSearch, [], CancellationToken.None);
+                return await Task.Run(() => GridGrouping.Compute(rows, groupColumn, aggregates, CancellationToken.None));
+            }).WaitAsync(cancellationToken);
+            return GridGrouping.Page(groups, query);
+        }
+
+        var view = await GetViewAsync(query.EffectiveFilter(), query.QuickSearch, query.Sort, cancellationToken);
+        if (query.StartRow >= view.Length || query.Count == 0) return GridRowsResult.FromRows([], view.Length);
+        var take = Math.Min(query.Count, view.Length - query.StartRow);
+        var block = new object[take];
+        for (var i = 0; i < take; i++) block[i] = view[query.StartRow + i]!;
+        return GridRowsResult.FromRows(block, view.Length);
+    }
+
+    public async Task<GridValuesResult> GetValuesAsync(GridValuesQuery query, CancellationToken cancellationToken)
+    {
+        var column = Columns[query.Column];
+        var rows = await GetViewAsync(query.EffectiveFilter(), query.QuickSearch, [], cancellationToken);
+        var getter = column.Getter;
+        return await Task.Run(() =>
+        {
+            var set = new HashSet<object>();
+            var hasBlanks = false;
+            for (var i = 0; i < rows.Length; i++)
+            {
+                if ((i & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var value = getter(rows[i]);
+                if (value is null or string { Length: 0 }) hasBlanks = true;
+                else set.Add(value);
+            }
+
+            IEnumerable<object> values = set;
+            if (query.Search is { } search)
+            {
+                values = values.Where(v => GridFormatting.Format(v, column.Schema.Format).Contains(search, StringComparison.OrdinalIgnoreCase));
+                hasBlanks &= "(Blanks)".Contains(search, StringComparison.OrdinalIgnoreCase);
+            }
+            var ordered = column.IsText
+                ? values.OrderBy(v => (string)v, _options.StringSortComparer).ToList()
+                : values.OrderBy(v => v, ValueComparer.Instance).ToList();
+            var truncated = ordered.Count > query.Limit;
+            return new GridValuesResult(truncated ? ordered.GetRange(0, query.Limit) : ordered, hasBlanks, truncated);
+        }, cancellationToken);
+    }
+
+    /// <summary>Filtered (and sorted) items, cached per filter/sort state.</summary>
+    public Task<T[]> GetViewAsync(GridFilter? filter, string? quickSearch, IReadOnlyList<GridSort> sort, CancellationToken cancellationToken)
+    {
+        var key = $"{filter?.ToKey()}||q:{quickSearch}||s:{string.Join(',', sort.Select(s => s.Column + (s.Descending ? "↓" : "↑")))}";
+        return _views.GetOrAdd(key, () => Task.Run(async () =>
+        {
+            // Sorted views reuse the cached filtered view (in load order) for the same filter.
+            var filtered = await GetUnsortedViewAsync(filter, quickSearch);
+            var ranked = sort.Count == 0 && quickSearch is not null && Columns.Search?.Rank is not null;
+            if (sort.Count == 0 && !ranked) return filtered;
+            return _builder.ApplySort(filtered.AsQueryable(), sort, rowKeyTieBreaker: false, _options.StringSortComparer, quickSearch).ToArray();
+        })).WaitAsync(cancellationToken);
+    }
+
+    private Task<T[]> GetUnsortedViewAsync(GridFilter? filter, string? quickSearch) =>
+        _views.GetOrAdd($"{filter?.ToKey()}||q:{quickSearch}||unsorted", () => Task.Run(() =>
+        {
+            var predicate = _builder.BuildPredicate(filter, quickSearch)?.Compile();
+            return predicate is null ? _items : _items.Where(predicate).ToArray();
+        }));
+
+    /// <summary>Tiny thread-safe LRU; values are tasks so concurrent requests for the same view share one computation.</summary>
+    private sealed class LruCache<TValue>(int capacity) where TValue : Task
+    {
+        private readonly Lock _lock = new();
+        private readonly LinkedList<(string Key, TValue Value)> _order = new();
+        private readonly Dictionary<string, LinkedListNode<(string Key, TValue Value)>> _map = new();
+
+        public TValue GetOrAdd(string key, Func<TValue> factory)
+        {
+            lock (_lock)
+            {
+                if (_map.TryGetValue(key, out var node) && !node.Value.Value.IsFaulted && !node.Value.Value.IsCanceled)
+                {
+                    _order.Remove(node);
+                    _order.AddFirst(node);
+                    return node.Value.Value;
+                }
+                if (node is not null) { _order.Remove(node); _map.Remove(key); }
+                var value = factory();
+                _map[key] = _order.AddFirst((key, value));
+                while (_map.Count > Math.Max(1, capacity))
+                {
+                    var last = _order.Last!;
+                    _order.RemoveLast();
+                    _map.Remove(last.Value.Key);
+                }
+                return value;
+            }
+        }
+    }
+}

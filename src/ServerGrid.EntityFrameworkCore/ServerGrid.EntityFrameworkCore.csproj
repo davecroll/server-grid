@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ServerGrid.EntityFrameworkCore</RootNamespace>
+    <Description>EF Core integration for ServerGrid: async execution, LIKE/ILIKE text matching, DbContext-per-call sources.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../ServerGrid.Linq/ServerGrid.Linq.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+  </ItemGroup>
+</Project>

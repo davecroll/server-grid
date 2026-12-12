@@ -1,0 +1,44 @@
+{
+  "description": "Conditions missing an operand, date presets and custom options are dropped; enum condition equals is kept.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "price": {
+        "filterType": "number",
+        "type": "equals",
+        "filter": null
+      },
+      "tradeDate": {
+        "filterType": "date",
+        "type": "today"
+      },
+      "trader": {
+        "filterType": "text",
+        "type": "myCustomOption",
+        "filter": "x"
+      },
+      "side": {
+        "filterType": "text",
+        "type": "equals",
+        "filter": "Sell"
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "condition",
+      "column": "side",
+      "operator": "equalTo",
+      "value": "Sell"
+    }
+  }
+}

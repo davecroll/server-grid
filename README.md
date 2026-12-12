@@ -1,119 +1,206 @@
-# ServerGrid — a server-side data grid for Blazor Interactive Server
+# ServerGrid
 
-A reusable `ServerGrid<TItem>` component that keeps the entire data set on the server and streams only
-rendered HTML diffs to the browser over the Blazor circuit. The demo page binds it to **1,000,000**
-in-memory trades and stays responsive: filtering, sorting, searching and scrolling all happen server-side.
+Packages for analytics grids where **all data stays on the server**. You define a grid once in .NET, pointed at any
+data source, and show it with **AG Grid Enterprise** (Server-Side Row Model) in React/Next.js or with a **Blazor
+Interactive Server** grid. The browser only ever asks for one block of rows or group rows at a time.
 
-## What it does
+* Filtering (conditions plus Excel-style value lists), multi-sort, quick search, infinite scrolling.
+* Server-side **row grouping and aggregation** (sum/avg/min/max/count). Pivoting is not supported yet.
+* One grid definition per data set. Sources that push every operation into the database: EF Core / any
+  `IQueryable`, or **raw SQL over plain ADO.NET** (`FromSql`, no ORM). In-memory sources: a loader or a fixed
+  collection. Or your own `IGridDataSource`.
+* Optional **memory cache**, switched on at registration (`AddGrid<T>().WithMemoryCache()`): rows are loaded once,
+  shared by all users, and filtered, sorted and grouped in memory. Quick search still runs in the database.
+* **Custom quick search**: add a match (and a rank) to quick search, e.g. Postgres trigram similarity, so misspelled
+  names are found and, with no sort, the closest matches come first.
+* **Links**: cells can link to other pages (`/traders/{traderId}`), with the id carried in rows but not shown.
+* One validated, UI-independent wire protocol ([docs/PROTOCOL.md](docs/PROTOCOL.md)), shared by both front ends.
 
-| Feature | Details |
-|---|---|
-| Infinite scroll | Custom virtualisation: the server renders the visible rows plus a runway of overscan rows, and only replaces that window when you scroll near its edge. Ordinary wheel scrolling needs no round trip at all. No pagination UI. |
-| Very large sets | Browsers cap element height at ~16.7M px. Above that the scrollbar is scaled onto the row range while wheel/keyboard scrolling stays row-accurate, so 1M+ rows work. |
-| Sorting | Click a header to toggle asc/desc/off. **Shift+click** adds sort levels (numbered indicators). |
-| Excel-style filters | Every column header has a menu with: sort shortcuts, a typed condition (contains / begins with / between / greater than / is blank …) **and** a searchable distinct-value checklist with (Select All) and (Blanks). Value lists respect the other columns' filters, exactly like Excel. |
-| Quick search | Toolbar box searches all text columns at once (debounced). |
-| Filter chips | Active filters/sorts show as removable chips. "Clear filters" / "Clear sort" buttons. |
-| Columns | Drag header edges to resize, hide/show via the Columns menu, optional frozen (sticky) columns, custom cell templates, format strings. |
-| Selection & keyboard | Click a cell to select; arrows / PageUp / PageDown / Home / End / Ctrl+Home / Ctrl+End move the selection and scroll it into view. |
-| Status bar | `n of N rows (filtered)` plus selected row and last fetch time. |
+Architecture and UML diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Run it
+## Layout
 
-```bash
-dotnet run
-# then open http://localhost:5247
+```
+src/
+  ServerGrid.Abstractions        protocol, IGridDataSource, schema, registry, query validation
+  ServerGrid.Linq                IQueryable / in-memory sources, memory cache, GridBuilder<T>, GridConfiguration<T>
+  ServerGrid.EntityFrameworkCore FromDbContext(), async execution, LIKE/ILIKE matching
+  ServerGrid.Sql                 FromSql(): raw SQL over ADO.NET (PostgreSQL, SQLite; pluggable dialect)
+  ServerGrid.AspNetCore          MapServerGrids() HTTP endpoints
+  ServerGrid.Blazor              <ServerGrid TItem=...> Interactive Server component (Razor class library)
+js/servergrid-ag-grid            @servergrid/ag-grid (+ /react): client, AG Grid mapping, SSRM datasource, hook, component
+contracts/fixtures               AG Grid request → GridQuery fixtures, tested by both the JS and .NET suites
+samples/
+  ServerGrid.Sample.AppHost      Aspire: Postgres + API/Blazor + Next.js
+  ServerGrid.Sample.Api          ASP.NET host: grid API, Blazor pages, EF Core and raw-SQL grids, 100k-row seed
+  ServerGrid.Sample.ServiceDefaults
+  sample-web                     Next.js App Router + AG Grid
+tests/ServerGrid.Tests           xUnit: protocol, every source against the same expectations (SQLite), HTTP, Postgres
 ```
 
-Row count is configurable in `appsettings.json` (`Grid:RowCount`, default 1,000,000). Add `?latency=200` to the
-URL to simulate a slow network (every data-source call is delayed by that many milliseconds) and show the
-scroller's diagnostics in the status bar.
+The packages are plain projects for now (no NuGet or npm publishing yet).
 
-Tests:
+## Run the sample
+
+You need the .NET 10 SDK, Node 20+ and Docker.
+
+```bash
+npm install
+```
+
+```bash
+dotnet run --project samples/ServerGrid.Sample.AppHost
+```
+
+Aspire starts Postgres in a container (with a persistent volume), the API and the Next.js dev server, then opens the
+dashboard. On first start the API seeds 120 traders, 20 counterparties, 30 instruments and 100,000 trades
+(`Seed:TradeCount`). A database from an older version of the sample (without the `traders` table) is rebuilt. From the
+dashboard:
+
+* **api**: Blazor grids at `/grids/{id}`, trader pages at `/traders/{id}`, the HTTP API at `/api/grids`, and an interactive API reference (Scalar) at
+  `/scalar`, which is linked from the dashboard and available in Development only.
+* **web**: the Next.js + AG Grid app (same grids and trader pages).
+
+AG Grid Enterprise runs unlicensed, which shows a watermark and console banner. Set `NEXT_PUBLIC_AG_GRID_LICENSE_KEY`
+on the web app to remove them.
+
+The sample registers the same trades grid twice, to show both ways of querying a database:
+
+| Grid | Source |
+|---|---|
+| `trades` | EF Core: LINQ over `Trade` with navigations to traders, counterparties and instruments, translated to SQL. |
+| `trades-sql` | Raw SQL through Npgsql (`ServerGrid.Sql`): one hand-written query, with filters, sorts, paging and grouping added around it. |
+
+Both have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
+memory, reloaded every 5 minutes; set it to `false` to send every operation to Postgres. Either way quick search runs
+in Postgres: it matches the text columns (ILIKE) and also trader names by trigram similarity (`pg_trgm`, with a GIN
+index on `traders.name`), so "Mia Jonson" finds Mia Johnson, best matches first. Trader names link to `/traders/{id}`.
+
+## Define a grid
+
+One class per grid. The grid says what the data is; whether it is cached is decided when it is registered.
+
+```csharp
+public sealed class TradesGrid : GridConfiguration<Trade>
+{
+    public override string Id => "trades";
+
+    protected override void Configure(GridBuilder<Trade> grid) => grid
+        .Title("Trades")
+        .RowKey(t => t.Id)
+        .Column(t => t.Id, c => c.Header("Trade #").Pinned())
+        .Column("trader", t => t.Trader.Name, c => c.Groupable().LinkTo(t => t.Trader.Id, "/traders/{id}"))
+        .Column(t => t.Desk, c => c.Groupable())
+        .Column(t => t.Notional, c => c.Format("N2").Aggregations(GridAggFunc.Sum, GridAggFunc.Avg))
+        .QuickSearch(                                   // optional: fuzzy trader names, closest first
+            term => t => EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
+            term => t => EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))
+        .FromDbContext<Trade, TradesDb>(db => db.Trades);
+}
+```
+
+```csharp
+// Program.cs (no EF Core here; that lives in the grid class and a data extension)
+var trades = builder.Services.AddGrid<TradesGrid>();
+if (builder.Configuration.GetValue<bool>("Grids:MemoryCache"))
+    trades.WithMemoryCache(o => o.RefreshInterval = TimeSpan.FromMinutes(5));
+builder.Services.AddOpenApi(o => o.AddServerGrids());   // optional: describe the grid endpoints
+app.MapServerGrids("/api/grids");
+app.MapOpenApi();                                       // + app.MapScalarApiReference() for a UI
+```
+
+* **Without `WithMemoryCache`** every request runs against the source: for EF Core and raw SQL, one SQL query per
+  block (counts and group lists are cached for 30 seconds).
+* **With it** the grid's rows are loaded once per instance (shared by every user, or per tenant with `PartitionBy`)
+  and refreshed in the background. Filtering, sorting, grouping and value lists run in memory. Quick searches go to
+  the source, so search results are the same with or without the cache. Equal strings are stored once, and EF Core
+  loads with identity resolution (one `Trader` object per trader), which keeps the copy small: about 35 MB for the
+  100k-trade sample.
+* `LinkTo(value, template)` adds the link target (here `traderId`) to every row as an auxiliary value: it is sent
+  with the rows but never shown, sorted or filtered. `Link(template)` uses columns that are already in the grid.
+
+The same grid without an ORM, in raw SQL (`ServerGrid.Sql`, any ADO.NET provider). The query returns one column per
+grid column, named by its key; the grid wraps it as a subquery and adds `WHERE`, `ORDER BY`, `LIMIT/OFFSET` and
+`GROUP BY`, with every value sent as a parameter:
+
+```csharp
+public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration<Trade>
+{
+    public override string Id => "trades-sql";
+
+    protected override void Configure(GridBuilder<Trade> grid) => grid
+        .AddTradeColumns()                              // the same columns as above
+        .FromSql(database, """
+            SELECT t.id, t.trade_date AS "tradeDate", tr.id AS "traderId", tr.name AS trader, t.desk, t.notional, ...
+            FROM trades t JOIN traders tr ON tr.id = t.trader_id ...
+            """,
+            read: r => new Trade { Id = r.GetInt32("id"), ... },
+            options => options.QuickSearch(
+                match: "{trader} % @search OR {trader} %> @search",
+                rank: "GREATEST(similarity({trader}, @search), word_similarity(@search, {trader}))"));
+}
+```
+
+`WithMemoryCache` works the same over a SQL grid. For data that is small or slow to query, `FromLoader(load)` runs
+any loading code once and serves the grid from memory.
+
+`AddServerGrids()` lists the registered grid ids on the `gridId` parameter and documents the protocol's enums as the
+camelCase strings sent on the wire. An app that calls `AddOpenApi()` must reference `Microsoft.AspNetCore.OpenApi`
+itself, because that package's source generator needs per-project setup.
+
+React:
+
+```tsx
+'use client';
+import { ServerGrid } from '@servergrid/ag-grid/react';
+
+<ServerGrid gridId="trades" columnOverrides={{ side: { cellRenderer: SideBadge } }} />
+```
+
+Link columns use `LinkCellRenderer` (a plain anchor with the `sg-link` class); override `cellRenderer` to use your
+router's link component instead.
+
+Blazor (Interactive Server):
+
+```razor
+<ServerGrid TItem="Trade" Grid="trades">
+    <GridColumn Property="@(t => t.Side)"><CellTemplate>@context.Side</CellTemplate></GridColumn>
+</ServerGrid>
+```
+
+To control the server query yourself, implement `IGridDataSource` (rows, group rows, value lists) and register it
+with `services.AddGrid("id", sp => new GridDefinition { ... })`, or with `GridBuilder<T>.FromSource(...)` to keep
+the typed columns.
+
+## Tests
 
 ```bash
 dotnet test tests/ServerGrid.Tests
 ```
 
-## How the data stays on the server
+Every source runs the same cases (raw SQL on SQLite). To also run them, and the trigram search, against Postgres with
+the sample's EF Core and raw-SQL grids, point `SERVERGRID_TEST_POSTGRES` at a scratch database (it is recreated):
 
-```
-┌───────────── browser ─────────────┐        ┌──────────────── server (circuit) ────────────────┐
-│ scroll position / clicks  ───────────────▶ │ ServerGrid<TItem>                                  │
-│                                   │        │   builds GridRequest (filters, sorts, search)      │
-│ ◀─────────  HTML diff (≈40 rows)  ─────── │   asks IGridDataSource for rows [start, start+n)   │
-└───────────────────────────────────┘        │ InMemoryGridDataSource / QueryableGridDataSource   │
-                                             │   expression trees → Where / OrderBy / Skip / Take │
-                                             └────────────────────────────────────────────────────┘
+```bash
+docker run -d --rm --name servergrid-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:18
 ```
 
-* `Grid/GridExpressionBuilder.cs` turns filter and sort state into **expression trees**, so the same
-  logic runs against an in-memory array (compiled) or an `IQueryable` provider such as EF Core
-  (translated to SQL). Use `StringMatchMode.Provider` for databases.
-* `Grid/InMemoryGridDataSource.cs` materialises the filtered/sorted view once per distinct state and
-  caches it, so scrolling is an array slice. Heavy work runs on the thread pool so the circuit stays
-  responsive. A 1M-row string sort takes a few hundred ms; scrolling fetches take ~0 ms.
-* `Grid/QueryableGridDataSource.cs` pushes everything into `IQueryable` (`Where`, `OrderBy`, `Skip`,
-  `Take`, `Distinct`) — plug in EF Core's `ToListAsync`/`CountAsync` via its delegates.
-
-The only JavaScript is `Components/Grid/ServerGrid.razor.js` (~120 lines): it reports the viewport's
-scroll position to the server, applies scroll offsets the server requests, and tracks column-resize drags
-locally so they are smooth. **No row data ever passes through it.**
-
-### Scrolling on slow networks
-
-The browser owns scrolling; the server only decides *which* rows are in the DOM.
-
-* **Runway + hysteresis.** Each fetch renders `OverscanBehind` rows above the viewport, the visible rows, and
-  `OverscanCount` rows below (the two swap when scrolling up). Nothing is fetched until the visible rows come
-  within `FetchMargin` rows of the window's edge. With the defaults (15 / 40 / 10) a wheel scroll of ~30 rows
-  costs one round trip, and everything in between is native browser scrolling with zero latency.
-* **Skeleton spacers.** The unrendered regions above and below the window are drawn as skeleton rows (row rules
-  and a faint text bar) rather than blank space, so a long flick reads as "loading", not "broken".
-* **Scaled mode.** Browsers cap element heights at roughly 16.7M px, so above ~550,000 rows at 30 px the
-  scrollbar is scaled onto the row range. Wheel, touch and keyboard scrolling still move exactly one row per row
-  height; scrollbar drags map the thumb proportionally onto the whole set. The scrollbar is re-synced to the
-  row position only when a window is replaced, and the new scroll offset travels inside the same render batch as
-  the new rows (applied from a `MutationObserver`), so the correction is never visible.
-* What remains network-bound: a jump into a region that has never been rendered (a long scrollbar drag) shows
-  skeleton rows for one round trip. No server-rendered design can avoid that.
-
-## Using the component
-
-```razor
-<ServerGrid TItem="Trade" DataSource="_dataSource" Height="70vh" RowHeight="30" RowKey="t => t.Id">
-    <GridColumn Property="@(t => t.Id)"        Title="Trade #" Width="90" Frozen="true" />
-    <GridColumn Property="@(t => t.TradeDate)" />
-    <GridColumn Property="@(t => t.Trader)"    Width="150" />
-    <GridColumn Property="@(t => t.Notional)"  Format="N2" />
-    <GridColumn Property="@(t => t.Side)">
-        <CellTemplate><span class="side">@context.Side</span></CellTemplate>
-    </GridColumn>
-</ServerGrid>
-
-@code {
-    // One data source per circuit: it caches this user's current view.
-    private readonly InMemoryGridDataSource<Trade> _dataSource = new(repository.Trades);
-}
+```bash
+SERVERGRID_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=postgres;Password=test;Database=servergrid_tests" dotnet test tests/ServerGrid.Tests
 ```
 
-`GridColumn` infers the key, title and value type from the property expression. Sorting, filtering and
-the value list all derive from that expression, so custom `CellTemplate`s never break them.
-
-## Project layout
-
-```
-Grid/                       Engine: models, expression builder, data sources (no UI dependencies)
-Components/Grid/            ServerGrid, GridColumn, ColumnFilterMenu, scoped CSS, scroll shim JS
-Data/                       Demo Trade model + deterministic 1M-row generator
-Components/Pages/Home.razor Demo page
-tests/ServerGrid.Tests      xunit tests for the engine and both data sources
+```bash
+npm test
 ```
 
-## Notes and limits
+## Notes
 
-* Memory: the in-memory source caches one `TItem[]` view per grid instance (8 MB of references for 1M
-  rows) — fine for a demo, but for many concurrent users prefer the `IQueryable` source over a database.
-* Text sorting uses ordinal, case-insensitive comparison for speed; change `StringSortComparer` if you
-  need culture-aware ordering.
-* Value lists are capped (`MaxFilterValues`, default 250); the menu tells you to type to narrow the list.
+* **Security.** Every query is validated against the schema before reaching a source. Unknown columns, disallowed
+  operators, bad values and oversized requests are rejected with HTTP 400. Rows are serialised column by column, so
+  non-schema properties never leave the server. Grids can require an authorization policy.
+* **Shared caches.** Caches (counts, group lists, in-memory data) are shared by all users; the server keeps no
+  per-user state. When data differs per tenant, `PartitionBy((user, services) => tenantId)` keeps one cache per
+  tenant. Each instance of the API has its own memory cache and refreshes it on its own schedule, so two instances can
+  briefly serve different snapshots.
+* **Next.js rewrites.** `/api/grids/*` is proxied to `API_URL`, which is fixed when the Next server starts.
+  That's fine under Aspire; for production, consider a route-handler proxy.

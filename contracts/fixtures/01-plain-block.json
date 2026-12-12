@@ -1,0 +1,18 @@
+{
+  "description": "Second block of a flat grid, no filter or sort.",
+  "agGridRequest": {
+    "startRow": 100,
+    "endRow": 200,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {},
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 100,
+    "endRow": 200
+  }
+}

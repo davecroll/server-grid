@@ -1,0 +1,56 @@
+{
+  "description": "Set filter; null in values means blanks. Enum set values are names.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "notes": {
+        "filterType": "set",
+        "values": [
+          "Hedge",
+          "Block trade",
+          null
+        ]
+      },
+      "status": {
+        "filterType": "set",
+        "values": [
+          "Confirmed",
+          "Settled"
+        ]
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "and",
+      "filters": [
+        {
+          "type": "set",
+          "column": "notes",
+          "values": [
+            "Hedge",
+            "Block trade",
+            null
+          ]
+        },
+        {
+          "type": "set",
+          "column": "status",
+          "values": [
+            "Confirmed",
+            "Settled"
+          ]
+        }
+      ]
+    }
+  }
+}

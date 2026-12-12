@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/ServerGrid.Sample.Api/ServerGrid.Sample.Api.csproj" />
+    <Project Path="samples/ServerGrid.Sample.AppHost/ServerGrid.Sample.AppHost.csproj" />
+    <Project Path="samples/ServerGrid.Sample.ServiceDefaults/ServerGrid.Sample.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/ServerGrid.Abstractions/ServerGrid.Abstractions.csproj" />
+    <Project Path="src/ServerGrid.AspNetCore/ServerGrid.AspNetCore.csproj" />
+    <Project Path="src/ServerGrid.Blazor/ServerGrid.Blazor.csproj" />
+    <Project Path="src/ServerGrid.EntityFrameworkCore/ServerGrid.EntityFrameworkCore.csproj" />
+    <Project Path="src/ServerGrid.Linq/ServerGrid.Linq.csproj" />
+    <Project Path="src/ServerGrid.Sql/ServerGrid.Sql.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ServerGrid.Tests/ServerGrid.Tests.csproj" />
+  </Folder>
+</Solution>

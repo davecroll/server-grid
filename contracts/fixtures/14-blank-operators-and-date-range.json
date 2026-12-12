@@ -1,0 +1,55 @@
+{
+  "description": "blank/notBlank map to isEmpty/isNotEmpty without operands; date inRange maps to between.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "notes": {
+        "filterType": "text",
+        "type": "blank"
+      },
+      "commission": {
+        "filterType": "number",
+        "type": "notBlank"
+      },
+      "tradeDate": {
+        "filterType": "date",
+        "type": "inRange",
+        "dateFrom": "2024-01-01 00:00:00",
+        "dateTo": "2024-03-31 00:00:00"
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "and",
+      "filters": [
+        {
+          "type": "condition",
+          "column": "notes",
+          "operator": "isEmpty"
+        },
+        {
+          "type": "condition",
+          "column": "commission",
+          "operator": "isNotEmpty"
+        },
+        {
+          "type": "condition",
+          "column": "tradeDate",
+          "operator": "between",
+          "value": "2024-01-01",
+          "value2": "2024-03-31"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "description": "Second group level inside EMEA, groups sorted by an aggregate.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [
+      {
+        "id": "region",
+        "displayName": "Region",
+        "field": "region"
+      },
+      {
+        "id": "desk",
+        "displayName": "Desk",
+        "field": "desk"
+      }
+    ],
+    "valueCols": [
+      {
+        "id": "notional",
+        "displayName": "Notional",
+        "field": "notional",
+        "aggFunc": "sum"
+      }
+    ],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [
+      "EMEA"
+    ],
+    "filterModel": {},
+    "sortModel": [
+      {
+        "colId": "notional",
+        "sort": "desc"
+      }
+    ]
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "sort": [
+      {
+        "column": "notional",
+        "direction": "desc"
+      }
+    ],
+    "groupBy": [
+      "region",
+      "desk"
+    ],
+    "groupKeys": [
+      "EMEA"
+    ],
+    "aggregates": [
+      {
+        "column": "notional",
+        "func": "sum"
+      }
+    ]
+  }
+}

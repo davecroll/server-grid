@@ -1,0 +1,45 @@
+{
+  "description": "Multi-column sort keeps order and direction.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {},
+    "sortModel": [
+      {
+        "colId": "tradeDate",
+        "sort": "desc"
+      },
+      {
+        "colId": "notional",
+        "sort": "asc"
+      },
+      {
+        "colId": "trader",
+        "sort": "asc"
+      }
+    ]
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "sort": [
+      {
+        "column": "tradeDate",
+        "direction": "desc"
+      },
+      {
+        "column": "notional",
+        "direction": "asc"
+      },
+      {
+        "column": "trader",
+        "direction": "asc"
+      }
+    ]
+  }
+}

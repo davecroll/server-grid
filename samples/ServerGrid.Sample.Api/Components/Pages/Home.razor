@@ -1,0 +1,42 @@
+@page "/"
+@inject IGridRegistry Registry
+@inject IConfiguration Configuration
+
+<PageTitle>ServerGrid sample</PageTitle>
+
+<div class="home">
+    <h1>ServerGrid sample</h1>
+    <p>
+        The same trades grid twice: once over EF Core, once over raw SQL through ADO.NET. Both run every operation in
+        Postgres, unless <code>Grids:MemoryCache</code> (appsettings.json) holds them in memory. Quick search always
+        runs in Postgres and also finds trader names by similarity (try a misspelling). Each grid is also available as
+        an AG Grid in the Next.js app.
+    </p>
+    <ul class="grid-list">
+        @foreach (var id in Registry.GridIds.Order())
+        {
+            var grid = Registry.Find(id)!;
+            <li>
+                <a class="title" href="grids/@id">@(grid.Schema.Title ?? id)</a>
+                <span class="description">@Describe(id)</span>
+                @if (WebUrl is not null)
+                {
+                    <a class="alt" href="@($"{WebUrl}/grids/{id}")" target="_blank">AG Grid version ↗</a>
+                }
+            </li>
+        }
+    </ul>
+</div>
+
+@code {
+    private string? WebUrl => Configuration["WEB_URL"]?.TrimEnd('/');
+
+    private string Describe(string id) => (id, Configuration.GetValue<bool>("Grids:MemoryCache")) switch
+    {
+        ("trades", false) => "EF Core: LINQ translated to SQL.",
+        ("trades", true) => "EF Core, held in memory (reloaded every 5 minutes); quick search in Postgres.",
+        ("trades-sql", false) => "Raw SQL through Npgsql (ServerGrid.Sql): filters, sorts and groups added around one query.",
+        ("trades-sql", true) => "Raw SQL through Npgsql, held in memory (reloaded every 5 minutes); quick search in Postgres.",
+        _ => "",
+    };
+}

@@ -1,0 +1,141 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using ServerGridSample.Data;
+using ServerGridSample.Grids;
+
+namespace ServerGrid.Tests;
+
+/// <summary>Runs only when <see cref="Variable"/> holds a Postgres connection string (the database is recreated).</summary>
+public sealed class PostgresFactAttribute : FactAttribute
+{
+    public const string Variable = "SERVERGRID_TEST_POSTGRES";
+
+    public PostgresFactAttribute()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(Variable))) Skip = $"Set {Variable} to a Postgres connection string to run.";
+    }
+}
+
+/// <summary>The sample's EF Core grid and its schema, seeded with the test trades. Created only for Postgres runs.</summary>
+public sealed class PostgresDatabase : IAsyncLifetime
+{
+    public NpgsqlDataSource? DataSource { get; private set; }
+
+    public async Task InitializeAsync()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(PostgresFactAttribute.Variable);
+        if (string.IsNullOrEmpty(connectionString)) return;
+        DataSource = NpgsqlDataSource.Create(connectionString);
+        await using var db = new TradesDb(new DbContextOptionsBuilder<TradesDb>().UseNpgsql(DataSource).Options);
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.EnsureCreatedAsync(); // includes pg_trgm and the trigram index on traders.name
+        db.Traders.AddRange(TestGrids.Data.Traders.Select(t => new Trader { Id = t.Id, Name = t.Name }));
+        db.Counterparties.AddRange(TestGrids.Data.Counterparties.Select(c => new Counterparty { Id = c.Id, Name = c.Name }));
+        db.Instruments.AddRange(TestGrids.Data.Instruments.Select(i => new Instrument { Id = i.Id, Ticker = i.Ticker, Name = i.Name, Currency = i.Currency }));
+        db.Trades.AddRange(TestGrids.Trades.Select(t => new Trade
+        {
+            Id = t.Id, TradeDate = t.TradeDate, BookedAt = t.BookedAt, TraderId = t.TraderId, Desk = t.Desk, Region = t.Region,
+            CounterpartyId = t.CounterpartyId, InstrumentId = t.InstrumentId, Side = t.Side, Quantity = t.Quantity, Price = t.Price,
+            Notional = t.Notional, Status = t.Status, IsSettled = t.IsSettled, Commission = t.Commission, Notes = t.Notes,
+        }));
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (DataSource is not null) await DataSource.DisposeAsync();
+    }
+
+    /// <summary>The sample grids as the app registers them: "trades" (EF Core) and "trades-sql" (raw SQL).</summary>
+    public IReadOnlyList<GridDefinition> Grids(bool cached)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(DataSource!);
+        services.AddPooledDbContextFactory<TradesDb>(o => o.UseNpgsql(DataSource!));
+        var ef = services.AddGrid<TradesGrid>();
+        var sql = services.AddGrid<TradesSqlGrid>();
+        if (cached) { ef.WithMemoryCache(); sql.WithMemoryCache(); }
+        var provider = services.BuildServiceProvider();
+        var registry = provider.GetRequiredService<IGridRegistry>();
+        return [registry.Find("trades")!.WithServices(provider), registry.Find("trades-sql")!.WithServices(provider)];
+    }
+}
+
+public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDatabase>
+{
+    private static readonly Trade[] Trades = TestGrids.Trades;
+
+    [PostgresFact]
+    public async Task Filters_sorts_groups_and_value_lists_match_linq()
+    {
+        foreach (var grid in database.Grids(cached: false).Concat(database.Grids(cached: true)))
+        {
+            var name = $"{grid.Id} ({grid.DataSource.GetType().Name})";
+            foreach (var (caseName, (query, expected)) in SourceConsistencyTests.LeafQueries.Where(c => c.Value.Query.QuickSearch is null))
+            {
+                var expectedIds = Trades.Where(expected).Select(t => t.Id).Order().ToArray();
+                var actual = await SourceConsistencyTests.AllIds(grid, query);
+                Assert.True(expectedIds.AsEnumerable().SequenceEqual(actual), $"{name}: {caseName}");
+            }
+
+            var page = await grid.Rows(new GridQuery
+            {
+                StartRow = 120, EndRow = 170, Filter = new ConditionFilter("region", FilterOperator.EqualTo, "EMEA"),
+                Sort = [new GridSort("tradeDate", SortDirection.Desc), new GridSort("notional")],
+            });
+            Assert.Equal(Trades.Where(t => t.Region == "EMEA").OrderByDescending(t => t.TradeDate).ThenBy(t => t.Notional).ThenBy(t => t.Id)
+                .Skip(120).Take(50).Select(t => t.Id), page.Ids());
+
+            var groups = (await grid.Rows(new GridQuery
+            {
+                GroupBy = ["desk"],
+                Aggregates = [new GridAggregate("notional", GridAggFunc.Sum), new GridAggregate("quantity", GridAggFunc.Avg), new GridAggregate("commission", GridAggFunc.Max)],
+                Sort = [new GridSort("notional", SortDirection.Desc)],
+            })).Groups!;
+            var expectedGroups = Trades.GroupBy(t => t.Desk).OrderByDescending(g => g.Sum(t => t.Notional)).ToList();
+            Assert.Equal(expectedGroups.Select(g => (object?)g.Key), groups.Select(g => g.Key));
+            Assert.Equal(expectedGroups.Select(g => g.Sum(t => t.Notional)), groups.Select(g => (decimal)g.Aggregates["notional"]!));
+            Assert.Equal(expectedGroups.Select(g => g.Max(t => t.Commission)), groups.Select(g => (decimal?)g.Aggregates["commission"]));
+            for (var i = 0; i < groups.Count; i++)
+                Assert.Equal(expectedGroups[i].Average(t => t.Quantity), Convert.ToDouble(groups[i].Aggregates["quantity"]), 6);
+
+            var statuses = (await grid.Rows(new GridQuery { GroupBy = ["status"] })).Groups!;
+            Assert.Equal(Trades.Select(t => t.Status).Distinct().Order().Cast<object?>(), statuses.Select(g => g.Key));
+
+            var desks = await grid.GetValuesAsync(new GridValuesQuery { Column = "desk", Filter = new SetFilter("region", ["APAC"]) }, grid.Context());
+            Assert.Equal(Trades.Where(t => t.Region == "APAC").Select(t => t.Desk).ToHashSet(), desks.Values.Cast<string>().ToHashSet());
+            var notes = await grid.GetValuesAsync(new GridValuesQuery { Column = "notes", Search = "HEDGE" }, grid.Context());
+            Assert.NotEmpty(notes.Values);
+            Assert.All(notes.Values.Cast<string>(), v => Assert.Contains("hedge", v, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [PostgresFact]
+    public async Task Quick_search_finds_misspelled_trader_names_best_first()
+    {
+        // A trader with a long last name, misspelled by dropping a letter: "Mia Johnson" -> "Mia Jonson".
+        var trader = TestGrids.Data.Traders.Where(t => Trades.Any(x => x.TraderId == t.Id)).First(t => t.Name.Split(' ')[1].Length >= 6);
+        var last = trader.Name.Split(' ')[1];
+        var misspelled = trader.Name.Split(' ')[0] + " " + last.Remove(2, 1);
+        Assert.Empty(Trades.Where(t => t.Trader.Name.Contains(misspelled, StringComparison.OrdinalIgnoreCase)));
+
+        int[]? previous = null;
+        foreach (var grid in database.Grids(cached: false).Concat(database.Grids(cached: true)))
+        {
+            var result = await grid.Rows(new GridQuery { QuickSearch = misspelled, EndRow = 200 });
+            var rows = result.Rows!.Cast<Trade>().ToList();
+            Assert.NotEmpty(rows);
+            Assert.Equal(trader.Name, rows[0].Trader.Name); // the closest name ranks first
+            Assert.True(result.RowCount >= Trades.Count(t => t.Trader.Name == trader.Name), grid.Id);
+
+            // EF Core and raw SQL rank identically; cached grids search in Postgres too.
+            var ids = result.Ids();
+            if (previous is not null) Assert.Equal(previous, ids);
+            previous = ids;
+
+            var sorted = await grid.Rows(new GridQuery { QuickSearch = misspelled, EndRow = 50, Sort = [new GridSort("id")] });
+            Assert.Equal(sorted.Ids().Order(), sorted.Ids());
+        }
+    }
+}

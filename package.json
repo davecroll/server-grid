@@ -1,0 +1,14 @@
+{
+  "name": "servergrid-js",
+  "private": true,
+  "workspaces": [
+    "js/*",
+    "samples/sample-web"
+  ],
+  "scripts": {
+    "test": "npm test -w @servergrid/ag-grid",
+    "typecheck": "npm run typecheck -w @servergrid/ag-grid",
+    "dev:web": "npm run dev -w sample-web",
+    "build:web": "npm run build -w sample-web"
+  }
+}

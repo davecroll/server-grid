@@ -1,20 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
-
   <ItemGroup>
-    <ProjectReference Include="../../ServerGrid.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.Abstractions/ServerGrid.Abstractions.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.Linq/ServerGrid.Linq.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.EntityFrameworkCore/ServerGrid.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.Sql/ServerGrid.Sql.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.AspNetCore/ServerGrid.AspNetCore.csproj" />
+    <!-- For the real sample schema (TradeColumns) and model, used by the contract-fixture tests. -->
+    <ProjectReference Include="../../samples/ServerGrid.Sample.Api/ServerGrid.Sample.Api.csproj" />
   </ItemGroup>
-
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <RootNamespace>ServerGrid.Blazor</RootNamespace>
+    <Description>Server-side virtualised data grid for Blazor Interactive Server, built on ServerGrid.Abstractions.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ServerGrid.Abstractions\ServerGrid.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

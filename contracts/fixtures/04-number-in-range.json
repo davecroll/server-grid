@@ -1,0 +1,32 @@
+{
+  "description": "Number filter inRange maps to between (inclusive) with value/value2.",
+  "agGridRequest": {
+    "startRow": 0,
+    "endRow": 100,
+    "rowGroupCols": [],
+    "valueCols": [],
+    "pivotCols": [],
+    "pivotMode": false,
+    "groupKeys": [],
+    "filterModel": {
+      "notional": {
+        "filterType": "number",
+        "type": "inRange",
+        "filter": 1000,
+        "filterTo": 5000
+      }
+    },
+    "sortModel": []
+  },
+  "query": {
+    "startRow": 0,
+    "endRow": 100,
+    "filter": {
+      "type": "condition",
+      "column": "notional",
+      "operator": "between",
+      "value": 1000,
+      "value2": 5000
+    }
+  }
+}

@@ -1,0 +1,287 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1d2330;
+  --muted: #5b6472;
+  --border: #e2e6ec;
+  --accent: #2563eb;
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.site-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.tagline {
+  color: var(--muted);
+}
+
+.site-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.page {
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 32px 24px;
+}
+
+.page h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.lead,
+.muted {
+  color: var(--muted);
+}
+
+.grid-list {
+  list-style: none;
+  padding: 0;
+  margin: 24px 0 0;
+  display: grid;
+  gap: 12px;
+}
+
+.grid-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.grid-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.grid-card-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.grid-id {
+  color: var(--muted);
+}
+
+.grid-card-desc {
+  margin: 6px 0 10px;
+  color: var(--muted);
+}
+
+.grid-card-links {
+  display: flex;
+  gap: 16px;
+}
+
+.error-box {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid #f3c2bd;
+  background: #fff5f4;
+  color: #8a1c12;
+  border-radius: 8px;
+}
+
+.error-box p {
+  margin: 6px 0 0;
+}
+
+.grid-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px 16px;
+  gap: 8px;
+}
+
+.grid-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.grid-nav a {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.grid-nav a code {
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.grid-nav a.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.grid-nav .blazor-link {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.grid-desc {
+  margin: 0;
+  color: var(--muted);
+}
+
+.grid-page .sg-server-grid {
+  flex: 1;
+  min-height: 420px;
+}
+
+/* Cell renderers */
+.badge,
+.pill {
+  display: inline-block;
+  line-height: 1.6;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge {
+  border-radius: 4px;
+  min-width: 42px;
+  text-align: center;
+}
+
+.badge-buy {
+  background: #e3f6e9;
+  color: #146c2e;
+}
+
+.badge-sell {
+  background: #fde8e7;
+  color: #a4251a;
+}
+
+.pill {
+  border-radius: 999px;
+  background: #eef0f4;
+  color: #444c5a;
+}
+
+.pill-new {
+  background: #e6efff;
+  color: #1d4ed8;
+}
+
+.pill-pending {
+  background: #fff4dc;
+  color: #8a5a00;
+}
+
+.pill-confirmed {
+  background: #e7f5ff;
+  color: #0b6694;
+}
+
+.pill-settled {
+  background: #e3f6e9;
+  color: #146c2e;
+}
+
+.pill-cancelled {
+  background: #eef0f4;
+  color: #5b6472;
+}
+
+.pill-failed {
+  background: #fde8e7;
+  color: #a4251a;
+}
+
+/* Link cells rendered by @servergrid/ag-grid's LinkCellRenderer. */
+.sg-link {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.sg-link:hover {
+  text-decoration: underline;
+}
+
+.trader h1 {
+  margin: 12px 0 16px;
+}
+
+.trader h1 small {
+  color: #8a93a3;
+  font-weight: 400;
+  font-size: 0.6em;
+}
+
+.trader dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 20px;
+  margin: 0 0 18px;
+}
+
+.trader dt {
+  color: #5b6472;
+}
+
+.trader dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

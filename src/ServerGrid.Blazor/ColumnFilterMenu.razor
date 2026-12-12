@@ -1,0 +1,349 @@
+@* Excel-style sort & filter drop-down for one column of a ServerGrid. *@
+@implements IDisposable
+
+<div class="cfm @(AlignRight ? "cfm-right" : "")" @onclick:stopPropagation @onkeydown:stopPropagation>
+    <div class="cfm-section cfm-actions">
+        @if (Column.Sortable)
+        {
+            <button type="button" class="cfm-action" @onclick="() => OnSort.InvokeAsync(false)">
+                <span class="cfm-icon">▲</span> @SortAscLabel
+            </button>
+            <button type="button" class="cfm-action" @onclick="() => OnSort.InvokeAsync(true)">
+                <span class="cfm-icon">▼</span> @SortDescLabel
+            </button>
+        }
+        <button type="button" class="cfm-action" disabled="@(Current is null)" @onclick="ClearAsync">
+            <span class="cfm-icon">⨯</span> Clear filter from "@Title"
+        </button>
+        @if (CanHide)
+        {
+            <button type="button" class="cfm-action" @onclick="() => OnHide.InvokeAsync()">
+                <span class="cfm-icon">⊟</span> Hide column
+            </button>
+        }
+    </div>
+
+    @if (_operators.Count > 0)
+    {
+        <div class="cfm-section">
+            <div class="cfm-label">@KindLabel filter</div>
+            <div class="cfm-condition">
+                <select @bind="_operatorText">
+                    <option value="">(no condition)</option>
+                    @foreach (var op in _operators)
+                    {
+                        <option value="@op">@FilterOperators.Describe(op)</option>
+                    }
+                </select>
+                @if (SelectedOperator is { } op1 && FilterOperators.NeedsOneOperand(op1))
+                {
+                    @OperandInput(1)
+                    @if (FilterOperators.NeedsTwoOperands(op1))
+                    {
+                        <span class="cfm-and">and</span>
+                        @OperandInput(2)
+                    }
+                }
+            </div>
+        </div>
+    }
+
+    @if (ShowValues)
+    {
+        <div class="cfm-section cfm-values">
+            <input type="search" class="cfm-search" placeholder="Search values…" value="@_search" @oninput="OnSearchInput" />
+            <div class="cfm-list">
+                @if (_loading && _values is null)
+                {
+                    <div class="cfm-muted">Loading values…</div>
+                }
+                else if (_values is not null)
+                {
+                    var listed = ListedValues.ToList();
+                    <label class="cfm-check cfm-check-all">
+                        <input type="checkbox" checked="@(listed.Count > 0 && listed.All(IsChecked))" disabled="@(listed.Count == 0)" @onchange="e => SelectAllListed(e.Value is true)" />
+                        <span>(Select All@(string.IsNullOrWhiteSpace(_search) ? "" : " Search Results"))</span>
+                    </label>
+                    @foreach (var v in listed)
+                    {
+                        <label class="cfm-check" @key="v ?? BlankKey">
+                            <input type="checkbox" checked="@IsChecked(v)" @onchange="() => Toggle(v)" />
+                            <span>@(v is null ? "(Blanks)" : FormatValue(v))</span>
+                        </label>
+                    }
+                    @if (_values.Truncated)
+                    {
+                        <div class="cfm-muted">Showing the first @_values.Values.Count.ToString("N0", CultureInfo.CurrentCulture) values — type to narrow the list.</div>
+                    }
+                    else if (listed.Count == 0)
+                    {
+                        <div class="cfm-muted">No matching values.</div>
+                    }
+                }
+                @if (_loading && _values is not null)
+                {
+                    <div class="cfm-loading-bar"></div>
+                }
+            </div>
+        </div>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="cfm-section cfm-error">@_error</div>
+    }
+
+    <div class="cfm-footer">
+        <button type="button" class="cfm-btn cfm-btn-primary" @onclick="ApplyAsync">OK</button>
+        <button type="button" class="cfm-btn" @onclick="() => OnCancel.InvokeAsync()">Cancel</button>
+    </div>
+</div>
+
+@code {
+    private static readonly object BlankKey = new();
+
+    /// <summary>The schema column being filtered.</summary>
+    [Parameter, EditorRequired] public GridColumnSchema Column { get; set; } = default!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Formats a value for the value list (the grid's cell formatting).</summary>
+    [Parameter, EditorRequired] public Func<object?, string> FormatValue { get; set; } = default!;
+
+    /// <summary>The column's current filter: <c>GridFilter.All(condition?, set?)</c> on this column only.</summary>
+    [Parameter] public GridFilter? Current { get; set; }
+    [Parameter] public bool AlignRight { get; set; }
+    [Parameter] public bool CanHide { get; set; } = true;
+
+    /// <summary>False when the data source has no value lists; the menu then offers conditions only.</summary>
+    [Parameter] public bool ShowValues { get; set; } = true;
+
+    [Parameter, EditorRequired] public Func<string?, CancellationToken, ValueTask<GridValuesResult>> LoadValues { get; set; } = default!;
+
+    /// <summary>Applies the filter (null clears it). Returns an error message to show, or null when the filter was accepted.</summary>
+    [Parameter, EditorRequired] public Func<GridFilter?, Task<string?>> OnApply { get; set; } = default!;
+
+    [Parameter] public EventCallback<bool> OnSort { get; set; }
+    [Parameter] public EventCallback OnHide { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private IReadOnlyList<FilterOperator> _operators = [];
+    private string _operatorText = "";
+    private string _value1 = "";
+    private string _value2 = "";
+    private string? _error;
+
+    private ValueSetMode _mode = ValueSetMode.Exclude;   // Exclude + empty set == "everything selected"
+    private readonly HashSet<object?> _set = [];
+
+    private GridValuesResult? _values;
+    private bool _loading;
+    private string _search = "";
+    private CancellationTokenSource? _cts;
+
+    private FilterOperator? SelectedOperator => Enum.TryParse<FilterOperator>(_operatorText, out var op) ? op : null;
+
+    private IEnumerable<object?> ListedValues
+    {
+        get
+        {
+            if (_values is null) yield break;
+            if (_values.HasBlanks) yield return null;
+            foreach (var v in _values.Values) yield return v;
+        }
+    }
+
+    private string KindLabel => Column.DataType switch
+    {
+        GridDataType.Text => "Text",
+        GridDataType.Number => "Number",
+        GridDataType.Date or GridDataType.DateTime => "Date",
+        _ => "Value",
+    };
+
+    private string SortAscLabel => Column.DataType switch
+    {
+        GridDataType.Number => "Sort Smallest to Largest",
+        GridDataType.Date or GridDataType.DateTime => "Sort Oldest to Newest",
+        _ => "Sort A to Z",
+    };
+
+    private string SortDescLabel => Column.DataType switch
+    {
+        GridDataType.Number => "Sort Largest to Smallest",
+        GridDataType.Date or GridDataType.DateTime => "Sort Newest to Oldest",
+        _ => "Sort Z to A",
+    };
+
+    protected override void OnInitialized()
+    {
+        _operators = FilterOperators.For(Column.DataType, Column.Nullable);
+        var (condition, set) = ColumnFilters.Split(Current);
+        if (condition is not null)
+        {
+            _operatorText = condition.Operator.ToString();
+            _value1 = Convert.ToString(condition.Value, CultureInfo.InvariantCulture) ?? "";
+            _value2 = Convert.ToString(condition.Value2, CultureInfo.InvariantCulture) ?? "";
+        }
+        if (set is not null)
+        {
+            _mode = set.Exclude ? ValueSetMode.Exclude : ValueSetMode.Include;
+            _set.UnionWith(set.Values);
+        }
+        if (ShowValues) _ = LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        var cts = _cts = new CancellationTokenSource();
+        _loading = true;
+        try
+        {
+            var result = await LoadValues(string.IsNullOrWhiteSpace(_search) ? null : _search, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _values = result;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _error = "Could not load values: " + ex.Message;
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested) _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? "";
+        _cts?.Cancel();
+        var debounce = new CancellationTokenSource();
+        _cts = debounce;
+        try
+        {
+            await Task.Delay(200, debounce.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        await LoadAsync();
+    }
+
+    // ---- value list semantics (Excel-style include/exclude sets) --------------------------------
+
+    private bool IsChecked(object? value) => _mode == ValueSetMode.Include ? _set.Contains(value) : !_set.Contains(value);
+
+    private void Toggle(object? value)
+    {
+        if (!_set.Remove(value)) _set.Add(value);
+    }
+
+    private void SelectAllListed(bool check)
+    {
+        var listed = ListedValues.ToList();
+        var searching = !string.IsNullOrWhiteSpace(_search);
+
+        if (!searching && !(_values?.Truncated ?? false))
+        {
+            // The list is the whole domain: reset to the cheapest representation.
+            _set.Clear();
+            _mode = check ? ValueSetMode.Exclude : ValueSetMode.Include;
+            return;
+        }
+
+        foreach (var v in listed)
+        {
+            if (IsChecked(v) != check) Toggle(v);
+        }
+    }
+
+    // ---- apply ----------------------------------------------------------------------------------
+
+    private async Task ClearAsync()
+    {
+        _error = await OnApply(null);
+    }
+
+    private async Task ApplyAsync()
+    {
+        _error = null;
+        var op = SelectedOperator;
+        if (op is { } o && FilterOperators.NeedsOneOperand(o))
+        {
+            if (string.IsNullOrWhiteSpace(_value1))
+            {
+                _error = FilterOperators.NeedsTwoOperands(o) ? "Enter both values for 'between'." : "Enter a value for the condition.";
+                return;
+            }
+            if (FilterOperators.NeedsTwoOperands(o) && string.IsNullOrWhiteSpace(_value2))
+            {
+                _error = "Enter both values for 'between'.";
+                return;
+            }
+        }
+
+        var hasSet = _mode == ValueSetMode.Include || _set.Count > 0;
+        var filter = ColumnFilters.Create(Column.Key, op, _value1.Trim(), _value2.Trim(), hasSet ? _mode : ValueSetMode.None, _set);
+
+        // The grid validates the filter against the schema (operand conversion etc.) and reports problems here.
+        _error = await OnApply(filter);
+    }
+
+    private IReadOnlyList<string>? EnumNames()
+    {
+        if (Column.EnumValues is { Count: > 0 } values) return values;
+        var clr = Column.ClrType is { } t ? Nullable.GetUnderlyingType(t) ?? t : null;
+        return clr is { IsEnum: true } ? Enum.GetNames(clr) : null;
+    }
+
+    private RenderFragment OperandInput(int which) => __builder =>
+    {
+        var value = which == 1 ? _value1 : _value2;
+        Action<string> set = which == 1 ? v => _value1 = v : v => _value2 = v;
+        var enumNames = Column.DataType == GridDataType.Enum ? EnumNames() : null;
+
+        switch (Column.DataType)
+        {
+            case GridDataType.Enum when enumNames is not null:
+                <select value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)">
+                    <option value="">(choose)</option>
+                    @foreach (var name in enumNames)
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+                break;
+            case GridDataType.Boolean:
+                <select value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)">
+                    <option value="">(choose)</option>
+                    <option value="true">Yes</option>
+                    <option value="false">No</option>
+                </select>
+                break;
+            case GridDataType.Date:
+            case GridDataType.DateTime:
+                @* Timestamps filter by whole days (equals = that day, between = both days inclusive), like Excel and AG Grid. *@
+                <input type="date" value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)" />
+                break;
+            case GridDataType.Number:
+                <input type="number" step="any" value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)" />
+                break;
+            default:
+                <input type="text" value="@value" @onchange="e => set(e.Value?.ToString() ?? string.Empty)" />
+                break;
+        }
+    };
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}
