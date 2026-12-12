@@ -252,7 +252,7 @@ classDiagram
 ## ServerGrid.Linq
 
 `GridConfiguration<T>` is the unit of registration: one class per grid, built by a fluent `GridBuilder<T>`. The grid
-describes its data (columns, links, quick search, source); whether it is held in memory is chosen when it is
+describes its data (columns, links, source, and the source's quick search); whether it is held in memory is chosen when it is
 registered (`AddGrid<T>().WithMemoryCache()`). Every source implements `IGridDataSource`, so decorators compose freely.
 
 ```mermaid
@@ -272,7 +272,6 @@ classDiagram
         +Title(string)
         +RowKey(Expression)
         +Column(Expression, Action~GridColumnBuilder~T~~)
-        +QuickSearch(match, rank?)
         +FromQueryable(Func~GridContext, IQueryable~T~~)
         +FromItems(IEnumerable~T~)
         +FromLoader(load)
@@ -292,11 +291,6 @@ classDiagram
         +Link(string template)
     }
     GridBuilder~T~ *-- "*" GridColumnBuilder~T~
-    class GridSearch~T~ {
-        +Match(term) Expression~Func~T,bool~~
-        +Rank(term) Expression~Func~T,double~~?
-    }
-    GridBuilder~T~ ..> GridSearch~T~ : QuickSearch()
 
     class GridAdapter~T~ {
         <<abstract>>
@@ -365,6 +359,10 @@ classDiagram
         +TimeSpan ResultCacheDuration
         +GridCapabilities Capabilities
     }
+    class QueryableGridOptions~T~ {
+        +QuickSearch(match (t, term), rank? (t, term))
+    }
+    QueryableGridOptions <|-- QueryableGridOptions~T~
     class IQueryExecutor {
         <<interface>>
         +ToListAsync() LongCountAsync() AnyAsync()
@@ -474,7 +472,7 @@ sequenceDiagram
     D->>M: GetRowsAsync(query)
     alt query has a quick search
         M->>Q: GetRowsAsync(query)
-        Note over Q: contains on quick-search columns<br/>OR the grid's own match (trigrams), ranked
+        Note over Q: the grid's own search (e.g. trigrams), ranked,<br/>or by default contains on the text columns
         Q-->>M: rows / groups
     else everything else
         Note over M: first call per partition loads every row:<br/>source.GetRowsAsync(0..∞), then shares strings
@@ -483,8 +481,8 @@ sequenceDiagram
     M-->>H: GridRowsResult
 ```
 
-Quick search goes to the source because the source defines it: database collation, `ILIKE`, and any match the grid
-adds (`GridBuilder.QuickSearch` for LINQ, `SqlGridOptions.QuickSearch` for SQL), such as trigram similarity. Results
+Quick search goes to the source because the source defines it: database collation, `ILIKE`, or the grid's own search
+(`QuickSearch` on the source's options: LINQ expressions or SQL), such as trigram similarity. Results
 are then the same with or without the cache, and searches don't fill the cache with one view per search term.
 
 ### Links
@@ -568,8 +566,8 @@ are parameters:
 
 ```sql
 SELECT g.* FROM (your query) AS g
-WHERE g."desk" IN (@p0, @p1) AND (g."trader" ILIKE @searchPattern ESCAPE '\' OR ... OR (your quick-search match))
-ORDER BY (your rank) DESC, g."id" ASC
+WHERE g."desk" IN (@p0, @p1) AND (your quick-search match)   -- default: g."trader" ILIKE @searchPattern OR ...
+ORDER BY (your rank) DESC, g."id" ASC                         -- rank: a search the user has not sorted
 LIMIT @p2 OFFSET @p3
 ```
 

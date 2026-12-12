@@ -10,8 +10,8 @@ export const BLAZOR_URL = process.env.BLAZOR_URL?.replace(/\/+$/, '') || undefin
 
 /** Short descriptions of the sample grids registered by ServerGrid.Sample.Api. */
 export const SAMPLE_GRIDS: Record<string, string> = {
-  trades: 'EF Core over Postgres. Quick search runs in Postgres and also finds trader names by similarity.',
-  'trades-sql': 'The same grid over raw SQL through ADO.NET (ServerGrid.Sql), with the same trigram quick search.',
+  trades: 'EF Core over Postgres. Quick search finds trader names, typos allowed, closest first.',
+  'trades-sql': 'The same grid over raw SQL through ADO.NET (ServerGrid.Sql), with the same trader-name search.',
 };
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status?: number; message: string };

@@ -191,8 +191,6 @@ public class AdapterTests
         Assert.Contains("GetGroupsAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.FlatOnly with { Grouping = true }))).Message);
         Assert.Contains("GetValuesAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.FlatOnly))).Message);
         Assert.Contains("without grouping", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.RowsOnly with { Aggregation = true }))).Message);
-        Assert.Contains("LINQ", Assert.Throws<InvalidOperationException>(() =>
-            TestGrids.Build("x", g => g.QuickSearch(term => t => t.Desk == term).FromAdapter(new TradeApiAdapter()))).Message);
 
         var shared = new TradeApiAdapter();
         Grid(shared);

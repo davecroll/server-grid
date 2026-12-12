@@ -82,50 +82,69 @@ public class MemoryCacheTests
     }
 }
 
-/// <summary>Search a grid adds to quick search (GridBuilder.QuickSearch / SqlGridOptions.QuickSearch), ranked with no sort.</summary>
+/// <summary>
+/// A grid's own quick search (QueryableGridOptions/InMemoryGridOptions/SqlGridOptions.QuickSearch): it replaces the
+/// default "contains", and ranks matches when the user has not sorted.
+/// </summary>
 public class CustomQuickSearchTests
 {
-    // Stand-in for a fuzzy match: the search term as an exact quantity (quantity is not text, so "contains" never finds it).
-    private static GridBuilder<Trade> WithQuantitySearch(GridBuilder<Trade> grid) => grid.QuickSearch(
-        term => t => t.Quantity.ToString() == term,
-        term => t => (double)t.Notional);
-
+    // Stand-in for a fuzzy match: the term as an exact quantity, ranked by notional (quantity is not text, so the
+    // default "contains" would never find it).
     public static TheoryData<string> Grids => ["memory", "queryable", "sql"];
 
     private static GridDefinition Grid(string kind) => kind switch
     {
-        "memory" => TestGrids.Build("m", g => WithQuantitySearch(g.FromItems(TestGrids.Trades))),
-        "queryable" => TestGrids.Build("q", g => WithQuantitySearch(g.FromQueryable(_ => TestGrids.Trades.AsQueryable(), o => o.StringMatcher = OrdinalIgnoreCaseMatcher.Instance))),
+        "memory" => TestGrids.Build("m", g => g.FromItems(TestGrids.Trades, o => o.QuickSearch(
+            (t, term) => t.Quantity.ToString() == term, (t, term) => (double)t.Notional))),
+        "queryable" => TestGrids.Build("q", g => g.FromQueryable(_ => TestGrids.Trades.AsQueryable(), o => o.QuickSearch(
+            (t, term) => t.Quantity.ToString() == term, (t, term) => (double)t.Notional))),
         _ => TestGrids.Sql(o => o.QuickSearch("CAST({quantity} AS TEXT) = @search", "{notional}")),
     };
 
     [Theory, MemberData(nameof(Grids))]
-    public async Task Adds_matches_and_ranks_them_when_there_is_no_sort(string kind)
+    public async Task Replaces_the_default_and_ranks_when_the_user_has_not_sorted(string kind)
     {
         var grid = Grid(kind);
         var quantity = TestGrids.Trades.GroupBy(t => t.Quantity).OrderByDescending(g => g.Count()).First().Key;
         var term = quantity.ToString();
-        var matches = TestGrids.Trades.Where(t => t.Quantity == quantity || Text(t).Any(v => v.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+        var matches = TestGrids.Trades.Where(t => t.Quantity == quantity).ToList();
         Assert.True(matches.Count > 1);
 
-        var ranked = await grid.Rows(new GridQuery { QuickSearch = term, EndRow = 1000 });
+        var ranked = await grid.Rows(new GridQuery { QuickSearch = $"  {term} ", EndRow = 1000 });
         Assert.Equal(matches.Count, ranked.RowCount);
         Assert.Equal(matches.OrderByDescending(t => t.Notional).ThenBy(t => t.Id).Select(t => t.Id), ranked.Ids());
 
         var sorted = await grid.Rows(new GridQuery { QuickSearch = term, EndRow = 1000, Sort = [new GridSort("id")] });
         Assert.Equal(matches.OrderBy(t => t.Id).Select(t => t.Id), sorted.Ids());
+
+        // Text the default would find ("FX" is a desk) is not a match any more.
+        Assert.Equal(0, (await grid.Rows(new GridQuery { QuickSearch = "FX" })).RowCount);
+    }
+
+    [Theory, MemberData(nameof(Grids))]
+    public void The_schema_says_search_is_on_and_no_column_is_searched_by_contains(string kind)
+    {
+        var schema = Grid(kind).Schema;
+        Assert.True(schema.Capabilities.QuickSearch);
+        Assert.All(schema.Columns, c => Assert.False(c.QuickSearch));
     }
 
     [Fact]
-    public void Sql_grids_take_sql_search_only()
+    public void Without_a_search_or_a_searchable_column_there_is_no_search_box()
     {
-        Assert.Throws<InvalidOperationException>(() => TestGrids.Build("x", g => WithQuantitySearch(g.FromSql(SqliteTrades.OpenAsync, TradesSqlGrid.Query, TradesSqlGrid.Read))));
+        var grid = TestGrids.Build("n", g => g.FromItems(TestGrids.Trades));
+        Assert.True(grid.Schema.Capabilities.QuickSearch); // text columns are searchable by default
+
+        var numbers = new GridBuilder<Trade>("numbers").Column(t => t.Id).Column(t => t.Notional).FromItems(TestGrids.Trades).Build(TestGrids.Services);
+        Assert.False(numbers.Schema.Capabilities.QuickSearch);
+    }
+
+    [Fact]
+    public void Sql_search_placeholders_must_be_columns()
+    {
         var unknown = Assert.Throws<InvalidOperationException>(() => TestGrids.Sql(o => o.QuickSearch("{nope} = @search")));
         Assert.Contains("{nope}", unknown.Message);
     }
-
-    private static IEnumerable<string> Text(Trade t) =>
-        [t.Trader.Name, t.Desk, t.Region, t.Counterparty.Name, t.Instrument.Ticker, t.Instrument.Name, t.Instrument.Currency];
 }
 
 public class SqlSourceTests

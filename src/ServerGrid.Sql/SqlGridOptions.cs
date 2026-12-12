@@ -19,19 +19,19 @@ public sealed class SqlGridOptions
 
     public GridCapabilities Capabilities { get; set; } = GridCapabilities.All;
 
-    /// <summary>Extra quick-search SQL (see <see cref="QuickSearch"/>), or null.</summary>
+    /// <summary>The grid's own quick-search SQL (see <see cref="QuickSearch"/>), or null for the default.</summary>
     public SqlQuickSearch? Search { get; set; }
 
     /// <summary>
-    /// Adds to quick search: rows matching <paramref name="match"/> are found as well as those where a
-    /// quick-searchable column contains the term. With <paramref name="rank"/>, a search with no sort returns the
-    /// highest-ranked rows first. In both, <c>{columnKey}</c> stands for a column of the grid's query, <c>@search</c>
-    /// for the search term and <c>@searchPattern</c> for <c>%term%</c> (escaped for LIKE). For example, PostgreSQL
-    /// trigram matching on trader names (index <c>traders.name</c> with <c>gin_trgm_ops</c>):
+    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column): a SQL
+    /// condition, and optionally a relevance score (higher is better) so that a search the user has not sorted
+    /// returns the best matches first. In both, <c>{columnKey}</c> stands for a column of the grid's query,
+    /// <c>@search</c> for the search term (trimmed) and <c>@searchPattern</c> for <c>%term%</c> (escaped for LIKE).
+    /// For example, PostgreSQL trigram matching on trader names:
     /// <code>
     /// o.QuickSearch(
-    ///     match: "{trader} % @search OR {trader} %&gt; @search",
-    ///     rank: "GREATEST(similarity({trader}, @search), word_similarity(@search, {trader}))");
+    ///     match: "@search &lt;% {trader}",
+    ///     rank:  "word_similarity(@search, {trader})");
     /// </code>
     /// </summary>
     public SqlGridOptions QuickSearch(string match, string? rank = null)
@@ -41,5 +41,5 @@ public sealed class SqlGridOptions
     }
 }
 
-/// <summary>SQL added to quick search: a predicate and an optional relevance score (higher is better).</summary>
+/// <summary>A grid's quick-search SQL: a condition and an optional relevance score (higher is better).</summary>
 public sealed record SqlQuickSearch(string Match, string? Rank);

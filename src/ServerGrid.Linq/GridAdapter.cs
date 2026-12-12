@@ -93,8 +93,6 @@ public abstract class GridAdapter<T> : IGridDataSource
     {
         if (_columns is not null && !ReferenceEquals(_columns, columns))
             throw new InvalidOperationException($"Grid '{gridId}': this {GetType().Name} instance already serves another grid; create one per grid.");
-        if (columns.Search is not null)
-            throw new InvalidOperationException($"Grid '{gridId}': QuickSearch(match, rank) is for LINQ sources. An adapter searches in GetRowsAsync, using request.QuickSearch.");
 
         var capabilities = Capabilities;
         if (capabilities.Aggregation && !capabilities.Grouping)

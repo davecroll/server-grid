@@ -30,7 +30,7 @@ public sealed class QuerySource<T>(IQueryable<T> query, IAsyncDisposable? owner 
     public ValueTask DisposeAsync() => owner?.DisposeAsync() ?? ValueTask.CompletedTask;
 }
 
-public sealed class QueryableGridOptions
+public class QueryableGridOptions
 {
     public IQueryExecutor Executor { get; set; } = SyncQueryExecutor.Instance;
 
@@ -49,6 +49,29 @@ public sealed class QueryableGridOptions
     public GridCapabilities Capabilities { get; set; } = GridCapabilities.All;
 }
 
+/// <summary>Options for an <see cref="IQueryable{T}"/> source, including the grid's own quick search.</summary>
+public sealed class QueryableGridOptions<T> : QueryableGridOptions
+{
+    internal GridSearch<T>? Search { get; private set; }
+
+    /// <summary>
+    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column). The
+    /// expressions run in the database, so they may use database functions, e.g. Postgres trigram similarity:
+    /// <code>
+    /// o.QuickSearch(
+    ///     match: (t, term) =&gt; EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
+    ///     rank:  (t, term) =&gt; EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))
+    /// </code>
+    /// With <paramref name="rank"/>, a search the user has not sorted returns the best matches first. The term is
+    /// sent as a parameter, trimmed.
+    /// </summary>
+    public QueryableGridOptions<T> QuickSearch(Expression<Func<T, string, bool>> match, Expression<Func<T, string, double>>? rank = null)
+    {
+        Search = new GridSearch<T>(match, rank);
+        return this;
+    }
+}
+
 /// <summary>
 /// Pushes filtering, sorting, paging, grouping, aggregation and value lists into an <see cref="IQueryable{T}"/>
 /// provider. Nothing is materialised beyond the requested block (and the group list at group levels).
@@ -65,7 +88,7 @@ public sealed class QueryableGridDataSource<T> : IGridDataSource, IGridCacheCont
         Columns = columns;
         _query = query;
         _options = options ?? new QueryableGridOptions();
-        _builder = new GridExpressionBuilder<T>(columns, _options.StringMatcher, ExpressionTarget.Provider);
+        _builder = new GridExpressionBuilder<T>(columns, _options.StringMatcher, ExpressionTarget.Provider, (_options as QueryableGridOptions<T>)?.Search);
     }
 
     public QueryableGridDataSource(GridColumnMap<T> columns, Func<GridContext, IQueryable<T>> query, QueryableGridOptions? options = null)

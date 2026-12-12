@@ -150,7 +150,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private bool HasActiveFilters => _filters.Count > 0 || _quickSearch is not null;
     private bool AnyMenuOpen => _menuColumn is not null || _columnChooserOpen;
     private string? EffectiveTitle => Title ?? _definition?.Schema.Title;
-    private bool CanQuickSearch => _definition is { } d && d.Schema.Capabilities.QuickSearch && d.Schema.Columns.Any(c => c.QuickSearch);
+    private bool CanQuickSearch => _definition?.Schema.Capabilities.QuickSearch ?? false;
     private bool HasValueLists => _definition?.Schema.Capabilities.ValueLists ?? false;
 
     // ---- definition & columns -------------------------------------------------------------------

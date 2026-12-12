@@ -96,7 +96,6 @@ public sealed class GridColumnMap<T>
     public LinqGridColumn<T>? RowKey { get; }
 
     /// <summary>Search the grid adds to quick search (<c>GridBuilder.QuickSearch</c>), or null.</summary>
-    public GridSearch<T>? Search { get; init; }
 
     public LinqGridColumn<T> this[string key] =>
         _byKey.TryGetValue(key, out var c) ? c : throw new GridQueryException($"Unknown column '{key}'.");
@@ -119,15 +118,16 @@ internal sealed class ParameterReplacer(ParameterExpression from, Expression to)
     protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
 }
 
-/// <summary>
-/// Search added to a grid's quick search: rows matching <see cref="Match"/> are found in addition to the default
-/// "contains" over quick-searchable columns. With no sort, rows are ordered by <see cref="Rank"/> (best first).
-/// </summary>
-public sealed class GridSearch<T>
+/// <summary>A grid's own quick search: replaces the default "contains", and ranks matches when there is no sort.</summary>
+internal sealed class GridSearch<T>(Expression<Func<T, string, bool>> match, Expression<Func<T, string, double>>? rank)
 {
-    /// <summary>A predicate for the search term, e.g. a fuzzy match through a database function.</summary>
-    public required Func<string, Expression<Func<T, bool>>> Match { get; init; }
+    public bool Ranks => rank is not null;
 
-    /// <summary>A relevance score for the search term (higher is better), or null to keep the default order.</summary>
-    public Func<string, Expression<Func<T, double>>>? Rank { get; init; }
+    /// <summary>The match for <paramref name="row"/> and the search term (an expression: constant or parameter).</summary>
+    public Expression Match(Expression row, Expression term) => Bind(match, row, term);
+
+    public Expression Rank(Expression row, Expression term) => Bind(rank!, row, term);
+
+    private static Expression Bind(LambdaExpression lambda, Expression row, Expression term) =>
+        ParameterReplacer.Replace(ParameterReplacer.Replace(lambda.Body, lambda.Parameters[0], row), lambda.Parameters[1], term);
 }

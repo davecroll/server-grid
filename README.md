@@ -12,8 +12,8 @@ Interactive Server** grid. The browser only ever asks for one block of rows or g
   implement only the operations your source supports.
 * Optional **memory cache**, switched on at registration (`AddGrid<T>().WithMemoryCache()`): rows are loaded once,
   shared by all users, and filtered, sorted and grouped in memory. Quick search still runs in the database.
-* **Custom quick search**: add a match (and a rank) to quick search, e.g. Postgres trigram similarity, so misspelled
-  names are found and, with no sort, the closest matches come first.
+* **Quick search** out of the box ("contains" on text columns), or your own search on the source, written in its
+  language (a LINQ expression, SQL), e.g. Postgres trigram similarity so misspelled names are found, closest first.
 * **Links**: cells can link to other pages (`/traders/{traderId}`), with the id carried in rows but not shown.
 * One validated, UI-independent wire protocol ([docs/PROTOCOL.md](docs/PROTOCOL.md)), shared by both front ends.
 
@@ -74,12 +74,8 @@ The sample registers the same trades grid twice, to show both ways of querying a
 
 Both have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
 memory, reloaded every 5 minutes; set it to `false` to send every operation to Postgres. Either way quick search runs
-in Postgres: it matches the text columns (ILIKE) and also trader names by trigram similarity (`pg_trgm`), so
-"Mia Jonson" finds Mia Johnson, best matches first. Trader names link to `/traders/{id}`.
-
-The search is an OR across columns of four joined tables, so Postgres evaluates it on every trade (no index can serve
-it). That is fast at 100k rows, not at tens of millions: a large table would search one indexed column instead, such
-as a `tsvector` or trigram-indexed search column on `trades`.
+in Postgres and finds trader names, typos allowed (`pg_trgm` similarity): "Mia Jonson" finds Mia Johnson, closest
+first. Trader names link to `/traders/{id}`.
 
 ## Define a grid
 
@@ -97,10 +93,9 @@ public sealed class TradesGrid : GridConfiguration<Trade>
         .Column("trader", t => t.Trader.Name, c => c.Groupable().LinkTo(t => t.Trader.Id, "/traders/{id}"))
         .Column(t => t.Desk, c => c.Groupable())
         .Column(t => t.Notional, c => c.Format("N2").Aggregations(GridAggFunc.Sum, GridAggFunc.Avg))
-        .QuickSearch(                                   // optional: fuzzy trader names, closest first
-            term => t => EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
-            term => t => EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))
-        .FromDbContext<Trade, TradesDb>(db => db.Trades);
+        .FromDbContext<Trade, TradesDb>(db => db.Trades, options => options.QuickSearch(   // optional, see below
+            match: (t, term) => EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
+            rank:  (t, term) => EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name)));
 }
 ```
 
@@ -141,10 +136,30 @@ public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration
             """,
             read: r => new Trade { Id = r.GetInt32("id"), ... },
             options => options.QuickSearch(
-                match: "{trader} % @search OR {trader} %> @search",
-                rank: "GREATEST(similarity({trader}, @search), word_similarity(@search, {trader}))"));
+                match: "@search <% {trader}",
+                rank:  "word_similarity(@search, {trader})"));
 }
 ```
+
+### Quick search
+
+Without configuration, quick search finds rows where any text column contains the term (case-insensitive; opt a
+column out with `c.QuickSearch(false)`). To search differently, give the source your own search. It **replaces** the
+default and runs where the grid's queries run, in the source's own language:
+
+| Source | Your search | Term |
+|---|---|---|
+| `FromDbContext` / `FromQueryable` | `options.QuickSearch(match: (t, term) => ..., rank: (t, term) => ...)` | parameter |
+| `FromSql` | `options.QuickSearch(match: "SQL", rank: "SQL")`, `{columnKey}` for columns | `@search`, `@searchPattern` (`%term%`) |
+| `FromItems` / `FromLoader` | `options.QuickSearch(...)`, as for `FromQueryable`, run in .NET | value |
+| `GridAdapter<T>` | your `GetRowsAsync`, from `request.QuickSearch` | value |
+
+`rank` is optional: when the user searches without sorting, rows come back best match first, ordered by the
+database. When they sort, the sort wins and the search only filters. With the memory cache on, searches still go to
+the source.
+
+What you search decides speed: an OR across many columns of joined tables is evaluated on every row, while a
+condition on one indexed column (a trigram index, a `tsvector`) can use the index.
 
 `WithMemoryCache` works the same over a SQL grid. For data that is small or slow to query, `FromLoader(load)` runs
 any loading code once and serves the grid from memory.

@@ -10,8 +10,8 @@ namespace ServerGridSample.Grids;
 /// <summary>
 /// The same trades grid as <see cref="TradesGrid"/>, over raw SQL through ADO.NET (Npgsql) instead of EF Core. The
 /// query returns one column per grid column, named by its key; ServerGrid.Sql adds filtering, sorting, paging,
-/// grouping and value lists around it, and <see cref="Read"/> maps each row. Quick search adds the same trigram
-/// match on trader names, written as SQL.
+/// grouping and value lists around it, and <see cref="Read"/> maps each row. Quick search is the same trigram match
+/// on trader names, written as SQL.
 /// </summary>
 public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration<Trade>
 {

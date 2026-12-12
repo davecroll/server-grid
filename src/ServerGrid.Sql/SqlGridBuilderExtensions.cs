@@ -21,6 +21,6 @@ public static class SqlGridBuilderExtensions
     {
         var options = new SqlGridOptions();
         configure?.Invoke(options);
-        return grid.FromSource((columns, _) => new SqlGridDataSource<T>(columns, openConnection, sql, read, options), cacheable: true);
+        return grid.FromSource((columns, _) => new SqlGridDataSource<T>(columns, openConnection, sql, read, options), cacheable: true, customSearch: options.Search is not null);
     }
 }

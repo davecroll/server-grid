@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ServerGrid.Linq;
 
 /// <summary>Settings for a grid served from memory.</summary>
-public sealed class InMemoryGridOptions : GridCacheOptions
+public class InMemoryGridOptions : GridCacheOptions
 {
     /// <summary>Comparer for sorting text columns. Ordinal is far faster than culture-aware comparison on large sets.</summary>
     public IComparer<string> StringSortComparer { get; set; } = StringComparer.OrdinalIgnoreCase;
@@ -14,6 +14,23 @@ public sealed class InMemoryGridOptions : GridCacheOptions
         RefreshInterval = options.RefreshInterval,
         MaxCachedViews = options.MaxCachedViews,
     };
+}
+
+/// <summary>Settings for a grid over <typeparamref name="T"/> served from memory, including its own quick search.</summary>
+public sealed class InMemoryGridOptions<T> : InMemoryGridOptions
+{
+    internal GridSearch<T>? Search { get; private set; }
+
+    /// <summary>
+    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column). The
+    /// expressions are compiled and run in .NET. With <paramref name="rank"/>, a search the user has not sorted
+    /// returns the best matches first.
+    /// </summary>
+    public InMemoryGridOptions<T> QuickSearch(System.Linq.Expressions.Expression<Func<T, string, bool>> match, System.Linq.Expressions.Expression<Func<T, string, double>>? rank = null)
+    {
+        Search = new GridSearch<T>(match, rank);
+        return this;
+    }
 }
 
 /// <summary>
@@ -155,7 +172,7 @@ internal sealed class InMemoryGridEngine<T>
         Columns = columns;
         _items = items;
         _options = options;
-        _builder = new GridExpressionBuilder<T>(columns, OrdinalIgnoreCaseMatcher.Instance, ExpressionTarget.InMemory);
+        _builder = new GridExpressionBuilder<T>(columns, OrdinalIgnoreCaseMatcher.Instance, ExpressionTarget.InMemory, (options as InMemoryGridOptions<T>)?.Search);
         _views = new LruCache<Task<T[]>>(options.MaxCachedViews);
         _groups = new LruCache<Task<List<GridGroupRow>>>(options.MaxCachedViews);
     }
@@ -224,7 +241,7 @@ internal sealed class InMemoryGridEngine<T>
         {
             // Sorted views reuse the cached filtered view (in load order) for the same filter.
             var filtered = await GetUnsortedViewAsync(filter, quickSearch);
-            var ranked = sort.Count == 0 && quickSearch is not null && Columns.Search?.Rank is not null;
+            var ranked = sort.Count == 0 && quickSearch is not null && _builder.Ranks;
             if (sort.Count == 0 && !ranked) return filtered;
             return _builder.ApplySort(filtered.AsQueryable(), sort, rowKeyTieBreaker: false, _options.StringSortComparer, quickSearch).ToArray();
         })).WaitAsync(cancellationToken);

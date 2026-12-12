@@ -9,7 +9,7 @@
     <p>
         The same trades grid twice: once over EF Core, once over raw SQL through ADO.NET. Both run every operation in
         Postgres, unless <code>Grids:MemoryCache</code> (appsettings.json) holds them in memory. Quick search always
-        runs in Postgres and also finds trader names by similarity (try a misspelling). Each grid is also available as
+        runs in Postgres and finds trader names, typos allowed (try "Mia Jonson"), closest first. Each grid is also available as
         an AG Grid in the Next.js app.
     </p>
     <ul class="grid-list">

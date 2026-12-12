@@ -43,10 +43,9 @@ public sealed class GridBuilder<T>
 {
     private readonly List<(LambdaExpression Selector, GridColumnBuilder<T> Column)> _columns = [];
     private readonly List<Func<IGridDataSource, GridColumnMap<T>, IServiceProvider, IGridDataSource>> _decorators = [];
-    // The source, and whether a memory cache may load all of its rows.
-    private Func<GridColumnMap<T>, IServiceProvider, (IGridDataSource Source, bool Cacheable)>? _source;
+    // The source, whether a memory cache may load all of its rows, and how it searches.
+    private Func<GridColumnMap<T>, IServiceProvider, (IGridDataSource Source, bool Cacheable, SearchKind Search)>? _source;
     private LambdaExpression? _rowKey;
-    private GridSearch<T>? _search;
     private string? _title;
     private string? _policy;
     private Func<ClaimsPrincipal, IServiceProvider, string>? _partitionBy;
@@ -77,44 +76,26 @@ public sealed class GridBuilder<T>
         return this;
     }
 
-    /// <summary>
-    /// Adds to quick search: rows matching <paramref name="match"/> are found as well as those where a quick-searchable
-    /// column contains the term. With <paramref name="rank"/>, a search with no sort returns the best matches first.
-    /// The expressions run where the grid's queries run: for <c>FromQueryable</c>/<c>FromDbContext</c> in the database,
-    /// so they may use database functions, e.g. Postgres trigram similarity:
-    /// <code>
-    /// .QuickSearch(
-    ///     term =&gt; t =&gt; EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
-    ///     term =&gt; t =&gt; EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))
-    /// </code>
-    /// A memory cache sends quick searches to the source, so this works with <c>WithMemoryCache</c> too. For an
-    /// in-memory grid (<c>FromLoader</c>, <c>FromItems</c>) the expressions are compiled and must run in .NET.
-    /// </summary>
-    public GridBuilder<T> QuickSearch(Func<string, Expression<Func<T, bool>>> match, Func<string, Expression<Func<T, double>>>? rank = null)
-    {
-        _search = new GridSearch<T> { Match = match, Rank = rank };
-        return this;
-    }
-
     // ---- sources -----------------------------------------------------------------------------------
 
     /// <summary>Pushes every operation into an IQueryable (EF Core, etc.). The factory runs per call with the caller's context.</summary>
-    public GridBuilder<T> FromQueryable(Func<GridContext, IQueryable<T>> query, Action<QueryableGridOptions>? configure = null) =>
+    public GridBuilder<T> FromQueryable(Func<GridContext, IQueryable<T>> query, Action<QueryableGridOptions<T>>? configure = null) =>
         FromQueryable(ctx => new QuerySource<T>(query(ctx)), configure);
 
     /// <summary>As above, with a query that owns a disposable resource (e.g. a DbContext created per call).</summary>
-    public GridBuilder<T> FromQueryable(Func<GridContext, QuerySource<T>> query, Action<QueryableGridOptions>? configure = null)
+    public GridBuilder<T> FromQueryable(Func<GridContext, QuerySource<T>> query, Action<QueryableGridOptions<T>>? configure = null)
     {
-        var options = new QueryableGridOptions();
+        var options = new QueryableGridOptions<T>();
         configure?.Invoke(options);
-        return FromSource((columns, _) => new QueryableGridDataSource<T>(columns, query, options), cacheable: true);
+        return FromSource((columns, _) => new QueryableGridDataSource<T>(columns, query, options), cacheable: true, customSearch: options.Search is not null);
     }
 
     /// <summary>Serves a fixed in-memory collection, used as is.</summary>
-    public GridBuilder<T> FromItems(IEnumerable<T> items, Action<InMemoryGridOptions>? configure = null)
+    public GridBuilder<T> FromItems(IEnumerable<T> items, Action<InMemoryGridOptions<T>>? configure = null)
     {
         var array = items as T[] ?? items.ToArray();
-        return Memory(columns => new InMemoryGridDataSource<T>(columns, array, Options(configure)));
+        var options = Options(configure);
+        return Memory(columns => new InMemoryGridDataSource<T>(columns, array, options), options.Search is not null);
     }
 
     /// <summary>
@@ -123,8 +104,11 @@ public sealed class GridBuilder<T>
     /// that is small or slow to query. The rows belong to the grid (equal strings in text columns are shared).
     /// To query a database on every request instead, use <c>FromQueryable</c>, <c>FromDbContext</c> or <c>FromSql</c>.
     /// </summary>
-    public GridBuilder<T> FromLoader(Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> load, Action<InMemoryGridOptions>? configure = null) =>
-        Memory(columns => new InMemoryGridDataSource<T>(columns, load, Options(configure)));
+    public GridBuilder<T> FromLoader(Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> load, Action<InMemoryGridOptions<T>>? configure = null)
+    {
+        var options = Options(configure);
+        return Memory(columns => new InMemoryGridDataSource<T>(columns, load, options), options.Search is not null);
+    }
 
     /// <summary>
     /// Serves the grid from a hand-written adapter (a stored procedure, a REST API, a search engine, ...), created
@@ -154,9 +138,19 @@ public sealed class GridBuilder<T>
     /// </summary>
     public GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool cacheable = false)
     {
-        _source = (columns, services) => (factory(columns, services), cacheable);
+        _source = (columns, services) => (factory(columns, services), cacheable, SearchKind.Source);
         return this;
     }
+
+    /// <summary>For built-in database sources: <paramref name="customSearch"/> when the grid's own quick search replaces the default.</summary>
+    internal GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool cacheable, bool customSearch)
+    {
+        _source = (columns, services) => (factory(columns, services), cacheable, customSearch ? SearchKind.Custom : SearchKind.Default);
+        return this;
+    }
+
+    /// <summary>How a source searches: the default "contains" on quick-searchable columns, the grid's own search, or its own logic.</summary>
+    private enum SearchKind { Default, Custom, Source }
 
     private GridBuilder<T> Adapter(Func<IServiceProvider, GridAdapter<T>> create)
     {
@@ -164,14 +158,14 @@ public sealed class GridBuilder<T>
         {
             var adapter = create(services);
             adapter.Attach(columns, Id);
-            return (adapter, adapter.CanLoadAll);
+            return (adapter, adapter.CanLoadAll, SearchKind.Source);
         };
         return this;
     }
 
-    private GridBuilder<T> Memory(Func<GridColumnMap<T>, IGridDataSource> create)
+    private GridBuilder<T> Memory(Func<GridColumnMap<T>, IGridDataSource> create, bool customSearch)
     {
-        _source = (columns, _) => (create(columns), false); // already in memory
+        _source = (columns, _) => (create(columns), false, customSearch ? SearchKind.Custom : SearchKind.Default); // already in memory
         return this;
     }
 
@@ -184,9 +178,9 @@ public sealed class GridBuilder<T>
             rows(request, context, cancellationToken);
     }
 
-    private static InMemoryGridOptions Options(Action<InMemoryGridOptions>? configure)
+    private static InMemoryGridOptions<T> Options(Action<InMemoryGridOptions<T>>? configure)
     {
-        var options = new InMemoryGridOptions();
+        var options = new InMemoryGridOptions<T>();
         configure?.Invoke(options);
         return options;
     }
@@ -229,13 +223,18 @@ public sealed class GridBuilder<T>
         var linqColumns = WithLinkColumns().Select(c => new LinqGridColumn<T>(c.Column.Build(), c.Selector)).ToList();
         var duplicate = linqColumns.GroupBy(c => c.Key).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) throw new InvalidOperationException($"Grid '{Id}' has two columns with key '{duplicate.Key}'.");
-        var map = new GridColumnMap<T>(linqColumns, rowKey) { Search = _search };
+        var map = new GridColumnMap<T>(linqColumns, rowKey);
         ValidateLinks(map);
 
-        var (source, cacheable) = _source(map, services);
+        var (source, cacheable, search) = _source(map, services);
         foreach (var decorate in _decorators) source = decorate(source, map, services);
 
+        // Quick search: with the grid's own search the columns' "contains" no longer applies; with the default it needs
+        // a quick-searchable column; an adapter or custom source decides through its capabilities.
         var capabilities = source.Capabilities;
+        var columnSearch = capabilities.QuickSearch && search != SearchKind.Custom;
+        if (search == SearchKind.Default && !linqColumns.Any(c => c.Schema.QuickSearch && c.IsText))
+            capabilities = capabilities with { QuickSearch = false };
         var schema = new GridSchema
         {
             Id = Id,
@@ -245,7 +244,7 @@ public sealed class GridBuilder<T>
             {
                 Groupable = c.Schema.Groupable && capabilities.Grouping,
                 AggFuncs = capabilities.Aggregation ? c.Schema.AggFuncs : [],
-                QuickSearch = c.Schema.QuickSearch && capabilities.QuickSearch,
+                QuickSearch = c.Schema.QuickSearch && columnSearch,
             }).ToList(),
             Capabilities = capabilities,
         };

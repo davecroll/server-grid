@@ -85,9 +85,10 @@ sent as strings; the server converts them to the column type. For `dateTime` col
 ```
 
 * `endRow` is exclusive. The server caps a block at 1000 rows.
-* **Quick search.** `quickSearch` finds rows where any quick-searchable column contains the text (case-insensitive),
-  plus whatever matching the grid adds (the sample adds trigram similarity on trader names). When the grid ranks
-  matches and there is no `sort`, leaf rows come best match first.
+* **Quick search.** By default `quickSearch` finds rows where any quick-searchable column (`quickSearch: true` in the
+  schema) contains the text, case-insensitive. A grid may define its own search instead (the sample finds trader
+  names by trigram similarity); then no column is marked. `capabilities.quickSearch` says whether to offer the box.
+  When the grid ranks matches and there is no `sort`, leaf rows come best match first.
 * Omitted fields default to empty/null. `select` (array of column keys) is an optional projection hint.
 * **Grouping.** `groupBy` lists the group columns from the top; `groupKeys` is the path of keys of the level being
   requested. If `groupKeys.length < groupBy.length` the response contains **group rows** for column
@@ -155,14 +156,14 @@ The sample API registers the same trades grid twice, with identical schemas:
 | `trades-sql` | raw SQL over Postgres through ADO.NET (ServerGrid.Sql) |
 
 `Grids:MemoryCache` in the API's `appsettings.json` holds both in memory (on by default). Quick search always runs in
-Postgres and, besides "contains" on the quick-search columns, matches trader names by trigram similarity. With no
-`sort`, a quick search returns the closest trader names first.
+Postgres and finds trader names by trigram similarity, typos allowed. With no `sort`, it returns the closest names
+first.
 
 Trade columns: `id` (number, row key, pinned left, `D`), `tradeDate` (date), `bookedAt` (dateTime,
 `yyyy-MM-dd HH:mm`), `trader` (link `/traders/{traderId}`), `desk`, `region`, `counterparty`, `ticker`, `instrument`,
 `currency` (text), `side` (enum Buy/Sell), `status` (enum New/Pending/Confirmed/Settled/Cancelled/Failed), `quantity`
 (number `N0`), `price` (number `N2`), `notional` (number `N2`), `isSettled` (boolean), `commission` (number, nullable,
-`N2`), `notes` (text, nullable, not in quick search), and the auxiliary `traderId`. Groupable: trader, desk, region,
+`N2`), `notes` (text, nullable), and the auxiliary `traderId`. Groupable: trader, desk, region,
 counterparty, ticker, currency, side, status, isSettled, tradeDate. Aggregatable: quantity, notional, commission
 (sum/avg/min/max), price (avg/min/max).
 

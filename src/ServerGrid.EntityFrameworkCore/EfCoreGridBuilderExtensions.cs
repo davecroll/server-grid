@@ -13,7 +13,7 @@ public static class EfCoreGridBuilderExtensions
     /// <typeparamref name="TDb"/> is used. Queries are no-tracking (with identity resolution, so rows that share a related entity share one object), async, and use LIKE for text matching.
     /// </summary>
     /// <param name="query">The base query, e.g. <c>db =&gt; db.Trades</c>.</param>
-    public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, IQueryable<T>> query, Action<QueryableGridOptions>? configure = null)
+    public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, IQueryable<T>> query, Action<QueryableGridOptions<T>>? configure = null)
         where T : class where TDb : DbContext =>
         grid.FromDbContext<T, TDb>((db, _) => query(db), configure);
 
@@ -22,7 +22,7 @@ public static class EfCoreGridBuilderExtensions
     /// counts, group lists and memory caches are shared within a partition, so the query may depend on
     /// <see cref="GridContext.Partition"/> (e.g. the tenant, with <c>PartitionBy</c>) but must not filter rows per user.
     /// </summary>
-    public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, GridContext, IQueryable<T>> query, Action<QueryableGridOptions>? configure = null)
+    public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, GridContext, IQueryable<T>> query, Action<QueryableGridOptions<T>>? configure = null)
         where T : class where TDb : DbContext =>
         grid.FromQueryable(ctx =>
         {

@@ -20,6 +20,13 @@ public enum ExpressionTarget
 /// </summary>
 public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMatcher matcher, ExpressionTarget target)
 {
+    private readonly GridSearch<T>? _search;
+
+    internal GridExpressionBuilder(GridColumnMap<T> columns, IStringMatcher matcher, ExpressionTarget target, GridSearch<T>? search)
+        : this(columns, matcher, target) => _search = search;
+
+    internal bool Ranks => _search is { Ranks: true };
+
     private static readonly MethodInfo StringIsNullOrEmpty = typeof(string).GetMethod(nameof(string.IsNullOrEmpty), [typeof(string)])!;
     private static readonly MethodInfo EnumerableContains = typeof(Enumerable).GetMethods()
         .Single(m => m.Name == nameof(Enumerable.Contains) && m.GetParameters().Length == 2);
@@ -34,18 +41,20 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
 
         if (!string.IsNullOrWhiteSpace(quickSearch))
         {
+            // The grid's own search replaces the default: "contains" on any quick-searchable column.
             Expression? any = null;
-            foreach (var column in columns.QuickSearchColumns)
+            if (_search is not null)
             {
-                var member = column.Bind(row);
-                var test = Expression.AndAlso(NotNull(member), matcher.Build(member, quickSearch.Trim(), StringMatchKind.Contains, Parameter));
-                any = any is null ? test : Expression.OrElse(any, test);
+                any = _search.Match(row, Parameter(quickSearch.Trim(), typeof(string)));
             }
-            if (columns.Search is { } search)
+            else
             {
-                var match = search.Match(quickSearch.Trim());
-                var custom = ParameterReplacer.Replace(match.Body, match.Parameters[0], row);
-                any = any is null ? custom : Expression.OrElse(any, custom);
+                foreach (var column in columns.QuickSearchColumns)
+                {
+                    var member = column.Bind(row);
+                    var test = Expression.AndAlso(NotNull(member), matcher.Build(member, quickSearch.Trim(), StringMatchKind.Contains, Parameter));
+                    any = any is null ? test : Expression.OrElse(any, test);
+                }
             }
             body = And(body, any ?? Expression.Constant(false));
         }
@@ -56,7 +65,7 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
     /// <summary>
     /// Applies OrderBy/ThenBy for each sort. With <paramref name="rowKeyTieBreaker"/> the row key is appended so that
     /// Skip/Take paging is deterministic on databases. <paramref name="stringComparer"/> applies to string columns (in-memory only).
-    /// When there is no sort but a quick search and the grid ranks matches, rows are ordered by rank, best first.
+    /// When there is a quick search but no sort, and the grid's search ranks matches, rows are ordered by rank, best first.
     /// </summary>
     public IQueryable<T> ApplySort(IQueryable<T> source, IReadOnlyList<GridSort> sorts, bool rowKeyTieBreaker, IComparer<string>? stringComparer = null, string? quickSearch = null)
     {
@@ -64,9 +73,11 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
         if (rowKeyTieBreaker && columns.RowKey is { } key && all.All(s => s.Column != key.Key)) all.Add(new GridSort(key.Key));
 
         var first = true;
-        if (sorts.Count == 0 && !string.IsNullOrWhiteSpace(quickSearch) && columns.Search?.Rank is { } rank)
+        if (sorts.Count == 0 && !string.IsNullOrWhiteSpace(quickSearch) && _search is { Ranks: true })
         {
-            source = source.OrderByDescending(rank(quickSearch.Trim()));
+            var row = Expression.Parameter(typeof(T), "row");
+            var rank = Expression.Lambda<Func<T, double>>(_search.Rank(row, Parameter(quickSearch.Trim(), typeof(string))), row);
+            source = source.OrderByDescending(rank);
             first = false;
         }
         foreach (var sort in all)

@@ -25,8 +25,6 @@ public sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheCo
     public SqlGridDataSource(GridColumnMap<T> columns, Func<GridContext, CancellationToken, ValueTask<DbConnection>> openConnection,
         string sql, Func<DbDataReader, T> read, SqlGridOptions? options = null)
     {
-        if (columns.Search is not null)
-            throw new InvalidOperationException("GridBuilder.QuickSearch takes LINQ expressions, which a SQL grid cannot run. Use SqlGridOptions.QuickSearch(match, rank) with SQL instead.");
         _columns = columns;
         _openConnection = openConnection;
         _sql = sql;
@@ -251,11 +249,12 @@ public sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheCo
 
         private string QuickSearch(string term)
         {
+            // The grid's own search replaces the default: "contains" on any quick-searchable column.
+            if (options.Search is { } search) return $"({Expand(search.Match, term)})";
             var any = columns.QuickSearchColumns
                 .Select(c => Column(c.Key))
                 .Select(x => $"({x} IS NOT NULL AND {dialect.Like(x, "@searchPattern")})")
                 .ToList();
-            if (options.Search is { } search) any.Add($"({Expand(search.Match, term)})");
             if (any.Count == 0) return "(1=0)";
             AddSearchParameters(term);
             return "(" + string.Join(" OR ", any) + ")";

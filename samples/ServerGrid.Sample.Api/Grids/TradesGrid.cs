@@ -8,8 +8,8 @@ namespace ServerGridSample.Grids;
 
 /// <summary>
 /// Trades from Postgres through EF Core: every operation becomes SQL, joined to traders, counterparties and
-/// instruments through the navigations. Quick search also matches trader names fuzzily (pg_trgm similarity) and, with
-/// no sort, returns the closest names first. The search ORs across joined columns, so it scans every trade.
+/// instruments through the navigations. Quick search finds trader names, typos allowed (pg_trgm similarity), and
+/// lists the closest names first unless the user sorts.
 /// <see cref="TradesSqlGrid"/> is the same grid written in raw SQL.
 /// </summary>
 public sealed class TradesGrid : GridConfiguration<Trade>
@@ -19,11 +19,13 @@ public sealed class TradesGrid : GridConfiguration<Trade>
     protected override void Configure(GridBuilder<Trade> grid) => grid
         .Title("Trades (EF Core)")
         .AddTradeColumns()
-        .QuickSearch(
-            term => t => EF.Functions.TrigramsAreSimilar(t.Trader.Name, term) || EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
-            term => t => Math.Max(EF.Functions.TrigramsSimilarity(t.Trader.Name, term), EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name)))
         .FromDbContext<Trade, TradesDb>(db => db.Trades, options =>
-            options.StringMatcher = new LikeStringMatcher((s, p, e) => EF.Functions.ILike(s, p, e), lowerCase: false));
+        {
+            options.StringMatcher = new LikeStringMatcher((s, p, e) => EF.Functions.ILike(s, p, e), lowerCase: false);
+            options.QuickSearch(
+                match: (t, term) => EF.Functions.TrigramsAreSimilar(t.Trader.Name, term) || EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
+                rank: (t, term) => Math.Max(EF.Functions.TrigramsSimilarity(t.Trader.Name, term), EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name)));
+        });
 }
 
 public static class TradeColumns
