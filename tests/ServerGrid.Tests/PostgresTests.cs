@@ -118,7 +118,7 @@ public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDa
         var trader = TestGrids.Data.Traders.Where(t => Trades.Any(x => x.TraderId == t.Id)).First(t => t.Name.Split(' ')[1].Length >= 6);
         var last = trader.Name.Split(' ')[1];
         var misspelled = trader.Name.Split(' ')[0] + " " + last.Remove(2, 1);
-        Assert.Empty(Trades.Where(t => t.Trader.Name.Contains(misspelled, StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(Trades, t => t.Trader.Name.Contains(misspelled, StringComparison.OrdinalIgnoreCase));
 
         int[]? previous = null;
         foreach (var grid in database.Grids(cached: false).Concat(database.Grids(cached: true)))

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ServerGrid.Linq;
 
@@ -42,8 +43,8 @@ public sealed class GridBuilder<T>
 {
     private readonly List<(LambdaExpression Selector, GridColumnBuilder<T> Column)> _columns = [];
     private readonly List<Func<IGridDataSource, GridColumnMap<T>, IServiceProvider, IGridDataSource>> _decorators = [];
-    private Func<GridColumnMap<T>, IServiceProvider, IGridDataSource>? _source;
-    private bool _inMemory;
+    // The source, and whether a memory cache may load all of its rows.
+    private Func<GridColumnMap<T>, IServiceProvider, (IGridDataSource Source, bool Cacheable)>? _source;
     private LambdaExpression? _rowKey;
     private GridSearch<T>? _search;
     private string? _title;
@@ -106,7 +107,7 @@ public sealed class GridBuilder<T>
     {
         var options = new QueryableGridOptions();
         configure?.Invoke(options);
-        return FromSource((columns, _) => new QueryableGridDataSource<T>(columns, query, options));
+        return FromSource((columns, _) => new QueryableGridDataSource<T>(columns, query, options), cacheable: true);
     }
 
     /// <summary>Serves a fixed in-memory collection, used as is.</summary>
@@ -126,21 +127,61 @@ public sealed class GridBuilder<T>
         Memory(columns => new InMemoryGridDataSource<T>(columns, load, Options(configure)));
 
     /// <summary>
-    /// Uses any data source (one that queries a database on each request, typically). Its rows must be
-    /// <typeparamref name="T"/> instances. Registering the grid with <c>WithMemoryCache()</c> puts a memory cache over it.
+    /// Serves the grid from a hand-written adapter (a stored procedure, a REST API, a search engine, ...), created
+    /// once with dependency injection. Only the operations it declares in <see cref="GridAdapter{T}.Capabilities"/>
+    /// are offered to users. <c>WithMemoryCache()</c> needs <see cref="GridAdapter{T}.CanLoadAll"/>.
     /// </summary>
-    public GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory)
+    public GridBuilder<T> FromAdapter<TAdapter>() where TAdapter : GridAdapter<T> =>
+        Adapter(services => ActivatorUtilities.CreateInstance<TAdapter>(services));
+
+    /// <summary>As above, with an adapter instance (one per grid).</summary>
+    public GridBuilder<T> FromAdapter(GridAdapter<T> adapter) => Adapter(_ => adapter);
+
+    /// <summary>
+    /// Serves flat rows from a function, for the simplest hand-written sources: no grouping, aggregation or value
+    /// lists. The function sees <see cref="GridRowsRequest.QuickSearch"/> only when <paramref name="quickSearch"/> is
+    /// true; <paramref name="canLoadAll"/> allows <c>WithMemoryCache()</c> (see <see cref="GridAdapter{T}.CanLoadAll"/>).
+    /// </summary>
+    public GridBuilder<T> FromRows(
+        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> rows, bool quickSearch = false, bool canLoadAll = false) =>
+        Adapter(_ => new RowsAdapter(rows, quickSearch, canLoadAll));
+
+    /// <summary>
+    /// Uses any <see cref="IGridDataSource"/>, which answers the whole <see cref="GridQuery"/> itself. Its rows must
+    /// be <typeparamref name="T"/> instances. Most hand-written sources are simpler as a <see cref="GridAdapter{T}"/>.
+    /// Pass <paramref name="cacheable"/> when the source can return every row in one call (<c>EndRow =
+    /// int.MaxValue</c>), which <c>WithMemoryCache()</c> needs.
+    /// </summary>
+    public GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool cacheable = false)
     {
-        _source = factory;
-        _inMemory = false;
+        _source = (columns, services) => (factory(columns, services), cacheable);
+        return this;
+    }
+
+    private GridBuilder<T> Adapter(Func<IServiceProvider, GridAdapter<T>> create)
+    {
+        _source = (columns, services) =>
+        {
+            var adapter = create(services);
+            adapter.Attach(columns, Id);
+            return (adapter, adapter.CanLoadAll);
+        };
         return this;
     }
 
     private GridBuilder<T> Memory(Func<GridColumnMap<T>, IGridDataSource> create)
     {
-        _source = (columns, _) => create(columns);
-        _inMemory = true;
+        _source = (columns, _) => (create(columns), false); // already in memory
         return this;
+    }
+
+    private sealed class RowsAdapter(
+        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> rows, bool quickSearch, bool canLoadAll) : GridAdapter<T>
+    {
+        public override GridCapabilities Capabilities => GridCapabilities.RowsOnly with { QuickSearch = quickSearch };
+        public override bool CanLoadAll => canLoadAll;
+        protected override ValueTask<GridPage<T>> GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken cancellationToken) =>
+            rows(request, context, cancellationToken);
     }
 
     private static InMemoryGridOptions Options(Action<InMemoryGridOptions>? configure)
@@ -169,6 +210,10 @@ public sealed class GridBuilder<T>
     /// Splits caches by caller, e.g. per tenant when tenants' data lives apart. By default all callers share one
     /// partition: caches are a read model of the data, not per-user state.
     /// </summary>
+    /// <remarks>
+    /// Partitions are kept for the life of the process, so partition by something bounded (tenant, region), not by
+    /// user. Who may see the grid at all is <see cref="RequireAuthorization"/>.
+    /// </remarks>
     public GridBuilder<T> PartitionBy(Func<ClaimsPrincipal, IServiceProvider, string> partition) { _partitionBy = partition; return this; }
 
     public GridBuilder<T> Limits(GridLimits limits) { _limits = limits; return this; }
@@ -178,7 +223,7 @@ public sealed class GridBuilder<T>
     public GridDefinition Build(IServiceProvider services)
     {
         if (_columns.Count == 0) throw new InvalidOperationException($"Grid '{Id}' has no columns.");
-        if (_source is null) throw new InvalidOperationException($"Grid '{Id}' has no data source (FromQueryable, FromDbContext, FromSql, FromLoader, FromItems or FromSource).");
+        if (_source is null) throw new InvalidOperationException($"Grid '{Id}' has no data source (FromQueryable, FromDbContext, FromSql, FromLoader, FromItems, FromAdapter, FromRows or FromSource).");
 
         var rowKey = _rowKey is null ? null : GridKeys.FromExpression(_rowKey) ?? throw new InvalidOperationException("RowKey must be a member expression.");
         var linqColumns = WithLinkColumns().Select(c => new LinqGridColumn<T>(c.Column.Build(), c.Selector)).ToList();
@@ -187,7 +232,7 @@ public sealed class GridBuilder<T>
         var map = new GridColumnMap<T>(linqColumns, rowKey) { Search = _search };
         ValidateLinks(map);
 
-        var source = _source(map, services);
+        var (source, cacheable) = _source(map, services);
         foreach (var decorate in _decorators) source = decorate(source, map, services);
 
         var capabilities = source.Capabilities;
@@ -215,7 +260,7 @@ public sealed class GridBuilder<T>
             PartitionBy = _partitionBy,
             AuthorizationPolicy = _policy,
             Limits = _limits,
-            CreateMemoryCache = _inMemory ? null : options => InMemoryGridDataSource<T>.Over(source, map, options),
+            CreateMemoryCache = cacheable ? options => InMemoryGridDataSource<T>.Over(source, map, options) : null,
         };
     }
 

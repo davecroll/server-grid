@@ -8,8 +8,8 @@ namespace ServerGridSample.Grids;
 
 /// <summary>
 /// Trades from Postgres through EF Core: every operation becomes SQL, joined to traders, counterparties and
-/// instruments through the navigations. Quick search also matches trader names fuzzily (trigram similarity, using the
-/// trigram index on traders.name) and, with no sort, returns the closest names first.
+/// instruments through the navigations. Quick search also matches trader names fuzzily (pg_trgm similarity) and, with
+/// no sort, returns the closest names first. The search ORs across joined columns, so it scans every trade.
 /// <see cref="TradesSqlGrid"/> is the same grid written in raw SQL.
 /// </summary>
 public sealed class TradesGrid : GridConfiguration<Trade>

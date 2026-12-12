@@ -52,7 +52,7 @@ public sealed class GridDefinition
     public GridDefinition WithMemoryCache(GridCacheOptions options)
     {
         if (CreateMemoryCache is null)
-            throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory, or its source does not support caching.");
+            throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory (FromItems, FromLoader), or its source cannot load all rows at once (an adapter without CanLoadAll, or FromSource without cacheable).");
         return new GridDefinition
         {
             Schema = Schema,

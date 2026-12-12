@@ -276,7 +276,9 @@ classDiagram
         +FromQueryable(Func~GridContext, IQueryable~T~~)
         +FromItems(IEnumerable~T~)
         +FromLoader(load)
-        +FromSource(Func)
+        +FromAdapter~TAdapter~()
+        +FromRows(rows, quickSearch?, canLoadAll?)
+        +FromSource(Func, cacheable?)
         +Decorate(Func)
         +RequireAuthorization(string?)
         +PartitionBy(Func)
@@ -295,6 +297,26 @@ classDiagram
         +Rank(term) Expression~Func~T,double~~?
     }
     GridBuilder~T~ ..> GridSearch~T~ : QuickSearch()
+
+    class GridAdapter~T~ {
+        <<abstract>>
+        +GridCapabilities Capabilities = RowsOnly
+        +bool CanLoadAll = false
+        #GridColumnMap~T~ Columns
+        #GetRowsAsync(GridRowsRequest)* GridPage~T~
+        #CountAsync(GridRowsRequest) long?
+        #GetGroupsAsync(GridGroupsRequest) GridGroupRow[]
+        #GetValuesAsync(GridValuesRequest) GridValuesResult
+    }
+    class GridRowsRequest {
+        +GridFilter? Filter
+        +string? QuickSearch
+        +GridSort[] Sort
+        +int Skip
+        +int Take
+    }
+    GridBuilder~T~ ..> GridAdapter~T~ : FromAdapter / FromRows
+    GridAdapter~T~ ..> GridRowsRequest
 
     class GridColumnMap~T~ {
         +IReadOnlyList~LinqGridColumn~T~~ Columns
@@ -385,6 +407,28 @@ classDiagram
     IGridCacheControl <|.. InMemoryGridDataSource~T~
 ```
 
+### Bespoke sources: `GridAdapter<T>`
+
+`IGridDataSource` takes the raw `GridQuery`: leaf or group level, group keys, aggregates, count and paging in one
+call. `GridAdapter<T>` implements it and splits it into the operations a hand-written source actually has:
+
+```mermaid
+flowchart LR
+    Q["GridQuery<br/>(validated against the schema)"] --> A{"GridAdapter&lt;T&gt;"}
+    A -->|leaf rows| R["GetRowsAsync(filter incl. group path,<br/>quick search, sort, skip, take)"]
+    R -->|"no total, full block"| C["CountAsync"]
+    A -->|group level| G["GetGroupsAsync(column, filter, aggregates)<br/>→ all groups; the base sorts and pages"]
+    V["GridValuesQuery"] --> GV["GetValuesAsync(column, other filters, search, limit)"]
+```
+
+* `Capabilities` defaults to rows only. The builder copies it into the schema (stripping `Groupable` and
+  aggregations), so front ends hide what the adapter lacks and `GridQueryNormalizer` rejects it before the adapter
+  runs. A declared capability whose method isn't overridden fails the build.
+* The total comes from `GridPage.Total`, else from a short last block, else from `CountAsync`, else it is unknown and
+  the client scrolls until a block comes back short.
+* `FromAdapter<TAdapter>()` creates the adapter with `ActivatorUtilities`, so constructors take services. One
+  instance serves one grid.
+
 ### Registration and caching
 
 ```mermaid
@@ -398,14 +442,16 @@ flowchart LR
 ```
 
 Grid classes never see the cache. `GridBuilder.Build()` returns the definition with its source and a
-`CreateMemoryCache` factory (null for grids that already run in memory); the registry calls it when the grid was
-registered with `WithMemoryCache()`.
+`CreateMemoryCache` factory; the registry calls it when the grid was registered with `WithMemoryCache()`. The factory
+is null, so caching is an error, for grids that already run in memory and for sources that can't load every row in
+one call: a paging API asked for rows 0 to `int.MaxValue` would be asked for everything.
 
 | Source | Without `WithMemoryCache` | With `WithMemoryCache` |
 |---|---|---|
 | `FromQueryable` / `FromDbContext` | every query is SQL (counts and group lists cached briefly) | rows loaded once and queried in memory; quick search still SQL |
 | `FromSql` | every query is SQL around your query | same as above |
-| `FromSource(...)` / own `IGridDataSource` | your source answers everything | same as above, over your source |
+| `FromAdapter` / `FromRows` | your adapter answers what it declares | only with `CanLoadAll`: loaded once; quick search still goes to the adapter |
+| `FromSource(...)` / own `IGridDataSource` | your source answers everything | only with `cacheable: true`, as above |
 | `FromLoader(load)` | in memory (the loader's rows; `RefreshInterval` in its options) | error: already in memory |
 | `FromItems(...)` | in memory, used as is | error: already in memory |
 

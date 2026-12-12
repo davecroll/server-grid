@@ -11,18 +11,27 @@ public static class GridServiceCollectionExtensions
     /// </summary>
     public static GridRegistration AddGrid<TGrid>(this IServiceCollection services) where TGrid : class, IGridConfiguration
     {
-        services.TryAddSingleton<IGridRegistry, GridRegistry>();
+        AddRegistry(services);
         services.AddSingleton<IGridConfiguration, TGrid>();
         return new GridRegistration(services, gridId: null, typeof(TGrid));
     }
 
-    /// <summary>Registers one grid from a delegate. The delegate runs lazily on first use, with the root service provider.</summary>
+    /// <summary>
+    /// Registers one grid from a delegate. The delegate runs once, with the root service provider: when the host starts
+    /// (every grid is built then, so mistakes stop the app), or on first use where there is no host.
+    /// </summary>
     public static GridRegistration AddGrid(this IServiceCollection services, string id, Func<IServiceProvider, GridDefinition> build)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        services.TryAddSingleton<IGridRegistry, GridRegistry>();
+        AddRegistry(services);
         services.AddSingleton<IGridConfiguration>(new DelegateGridConfiguration(id, build));
         return new GridRegistration(services, id, configurationType: null);
+    }
+
+    private static void AddRegistry(IServiceCollection services)
+    {
+        services.TryAddSingleton<IGridRegistry, GridRegistry>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, GridStartupValidation>());
     }
 }
 
@@ -86,4 +95,30 @@ public sealed class GridCacheRegistration
     internal bool Matches(IGridConfiguration configuration) =>
         (GridId is not null && string.Equals(GridId, configuration.Id, StringComparison.OrdinalIgnoreCase)) ||
         (ConfigurationType is not null && ConfigurationType == configuration.GetType());
+}
+
+/// <summary>
+/// Builds every registered grid when the host starts, so configuration mistakes (a missing source, a duplicate column,
+/// a link to an unknown column, caching a grid that cannot be cached) stop the app with a clear message instead of
+/// failing its first request. Building a grid does not query its data.
+/// </summary>
+internal sealed class GridStartupValidation(IGridRegistry registry) : Microsoft.Extensions.Hosting.IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        var errors = new List<Exception>();
+        foreach (var id in registry.GridIds)
+        {
+            try { registry.Find(id); }
+            catch (Exception ex) { errors.Add(ex); }
+        }
+        return errors.Count switch
+        {
+            0 => Task.CompletedTask,
+            1 => throw new InvalidOperationException($"A grid is misconfigured: {errors[0].Message}", errors[0]),
+            _ => throw new AggregateException($"{errors.Count} grids are misconfigured: " + string.Join(" | ", errors.Select(e => e.Message)), errors),
+        };
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

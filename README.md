@@ -8,7 +8,8 @@ Interactive Server** grid. The browser only ever asks for one block of rows or g
 * Server-side **row grouping and aggregation** (sum/avg/min/max/count). Pivoting is not supported yet.
 * One grid definition per data set. Sources that push every operation into the database: EF Core / any
   `IQueryable`, or **raw SQL over plain ADO.NET** (`FromSql`, no ORM). In-memory sources: a loader or a fixed
-  collection. Or your own `IGridDataSource`.
+  collection. For anything else (a stored procedure, a REST API, a search engine), a `GridAdapter<T>` where you
+  implement only the operations your source supports.
 * Optional **memory cache**, switched on at registration (`AddGrid<T>().WithMemoryCache()`): rows are loaded once,
   shared by all users, and filtered, sorted and grouped in memory. Quick search still runs in the database.
 * **Custom quick search**: add a match (and a rank) to quick search, e.g. Postgres trigram similarity, so misspelled
@@ -73,8 +74,12 @@ The sample registers the same trades grid twice, to show both ways of querying a
 
 Both have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
 memory, reloaded every 5 minutes; set it to `false` to send every operation to Postgres. Either way quick search runs
-in Postgres: it matches the text columns (ILIKE) and also trader names by trigram similarity (`pg_trgm`, with a GIN
-index on `traders.name`), so "Mia Jonson" finds Mia Johnson, best matches first. Trader names link to `/traders/{id}`.
+in Postgres: it matches the text columns (ILIKE) and also trader names by trigram similarity (`pg_trgm`), so
+"Mia Jonson" finds Mia Johnson, best matches first. Trader names link to `/traders/{id}`.
+
+The search is an OR across columns of four joined tables, so Postgres evaluates it on every trade (no index can serve
+it). That is fast at 100k rows, not at tens of millions: a large table would search one indexed column instead, such
+as a `tsvector` or trigram-indexed search column on `trades`.
 
 ## Define a grid
 
@@ -152,10 +157,19 @@ React:
 
 ```tsx
 'use client';
-import { ServerGrid } from '@servergrid/ag-grid/react';
+import { registerServerGridModules, ServerGrid } from '@servergrid/ag-grid/react';
 
-<ServerGrid gridId="trades" columnOverrides={{ side: { cellRenderer: SideBadge } }} />
+// Registers AG Grid's modules once; without a license key Enterprise features show a watermark.
+registerServerGridModules(process.env.NEXT_PUBLIC_AG_GRID_LICENSE_KEY);
+
+export default function TradesPage() {
+  return <ServerGrid gridId="trades" />;
+}
 ```
+
+The component fetches the schema and rows from `/api/grids`, so proxy that path to the API (the sample uses a Next.js
+rewrite). The package ships TypeScript source for now, so list it in `transpilePackages` in `next.config`. Columns
+can be customised per key, e.g. `columnOverrides={{ side: { cellRenderer: SideBadge } }}`.
 
 Link columns use `LinkCellRenderer` (a plain anchor with the `sg-link` class); override `cellRenderer` to use your
 router's link component instead.
@@ -168,9 +182,39 @@ Blazor (Interactive Server):
 </ServerGrid>
 ```
 
-To control the server query yourself, implement `IGridDataSource` (rows, group rows, value lists) and register it
-with `services.AddGrid("id", sp => new GridDefinition { ... })`, or with `GridBuilder<T>.FromSource(...)` to keep
-the typed columns.
+## Bespoke data sources
+
+When the built-in sources don't fit (a stored procedure that pages itself, a REST API, a search engine), subclass
+`GridAdapter<T>`. You implement one method for rows. Grouping, value lists and counts are optional, and you declare
+what you support:
+
+```csharp
+public sealed class ProductSearchAdapter(SearchClient client) : GridAdapter<Product>
+{
+    public override GridCapabilities Capabilities => GridCapabilities.RowsOnly with { QuickSearch = true };
+
+    protected override async ValueTask<GridPage<Product>> GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken ct)
+    {
+        var hits = await client.SearchAsync(request.QuickSearch ?? "*", ToSearchFilter(request.Filter), request.Sort, request.Skip, request.Take, ct);
+        return new(hits.Documents, hits.Total);
+    }
+}
+
+// in the grid's Configure: columns as usual, then
+    .FromAdapter<ProductSearchAdapter>()     // created once, with constructor injection
+```
+
+* **The request is flat**: filter, quick search, sort, skip and take. Group keys are already part of the filter,
+  and the grid never asks for anything you didn't declare (the front ends hide it, and the server rejects it).
+* **Optional overrides**: `CountAsync` when the page has no total; `GetGroupsAsync` returns every group of one level
+  (the grid sorts and pages them); `GetValuesAsync` returns a filter's value list. Declaring grouping or value lists
+  without overriding the method is an error when the grid is built.
+* **Memory cache**: `WithMemoryCache()` on an adapter grid is an error unless the adapter sets `CanLoadAll`, because
+  the cache asks for every row in one call.
+* **Inline**: `FromRows((request, context, ct) => ...)` for a rows-only source in one function.
+
+`IGridDataSource` remains for full control of the raw `GridQuery` (`FromSource(...)`, or
+`services.AddGrid("id", sp => new GridDefinition { ... })` without typed columns).
 
 ## Tests
 
@@ -197,10 +241,13 @@ npm test
 
 * **Security.** Every query is validated against the schema before reaching a source. Unknown columns, disallowed
   operators, bad values and oversized requests are rejected with HTTP 400. Rows are serialised column by column, so
-  non-schema properties never leave the server. Grids can require an authorization policy.
-* **Shared caches.** Caches (counts, group lists, in-memory data) are shared by all users; the server keeps no
-  per-user state. When data differs per tenant, `PartitionBy((user, services) => tenantId)` keeps one cache per
-  tenant. Each instance of the API has its own memory cache and refreshes it on its own schedule, so two instances can
+  non-schema properties never leave the server. Grids can require an authorization policy. Every grid is built when
+  the app starts, so a configuration mistake stops it with a clear message rather than failing the first request.
+* **Grids are shared read projections.** Every caller sees the same data, and caches (counts, group lists, in-memory
+  data) are shared by all users; the server keeps no per-user state. Control *who* can open a grid with
+  `RequireAuthorization(policy)` (enforced by the HTTP endpoints and the Blazor component alike), not *which rows* each
+  user gets: a query that filters rows per user would share one user's counts and totals with everyone. When data
+  differs per tenant, `PartitionBy((user, services) => tenantId)` keeps one cache per tenant. Each instance of the API has its own memory cache and refreshes it on its own schedule, so two instances can
   briefly serve different snapshots.
 * **Next.js rewrites.** `/api/grids/*` is proxied to `API_URL`, which is fixed when the Next server starts.
   That's fine under Aspire; for production, consider a route-handler proxy.

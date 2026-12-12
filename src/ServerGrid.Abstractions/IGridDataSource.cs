@@ -3,8 +3,9 @@ using System.Security.Claims;
 namespace ServerGrid;
 
 /// <summary>
-/// Supplies rows, group rows and value lists for a grid. Implement this directly to take full control of the server
-/// query (SQL, Dapper, a warehouse, an external API), or use the LINQ-based sources in ServerGrid.Linq.
+/// Supplies rows, group rows and value lists for a grid, answering the whole <see cref="GridQuery"/>. The sources in
+/// ServerGrid.Linq, ServerGrid.EntityFrameworkCore and ServerGrid.Sql implement it; for a hand-written source,
+/// <c>GridAdapter&lt;T&gt;</c> (ServerGrid.Linq) is simpler: it splits the query into rows, groups and values.
 /// </summary>
 /// <remarks>
 /// Queries reaching a data source through <see cref="GridDefinition"/> are already validated against the schema:

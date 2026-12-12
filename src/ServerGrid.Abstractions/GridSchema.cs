@@ -77,6 +77,9 @@ public sealed record GridCapabilities
     public static GridCapabilities All { get; } = new();
     public static GridCapabilities FlatOnly { get; } = new() { Grouping = false, Aggregation = false };
 
+    /// <summary>Rows only: no grouping, aggregation, value lists or quick search. Enable what a source supports with <c>with { ... }</c>.</summary>
+    public static GridCapabilities RowsOnly { get; } = new() { Grouping = false, Aggregation = false, ValueLists = false, QuickSearch = false };
+
     public bool Grouping { get; init; } = true;
     public bool Aggregation { get; init; } = true;
     public bool ValueLists { get; init; } = true;

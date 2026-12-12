@@ -12,12 +12,16 @@ public static class EfCoreGridBuilderExtensions
     /// so concurrent requests from one Blazor circuit never share a context. Without a factory the request-scoped
     /// <typeparamref name="TDb"/> is used. Queries are no-tracking (with identity resolution, so rows that share a related entity share one object), async, and use LIKE for text matching.
     /// </summary>
-    /// <param name="query">The base query, e.g. <c>db =&gt; db.Trades</c>. Apply row-level security here via the context overload.</param>
+    /// <param name="query">The base query, e.g. <c>db =&gt; db.Trades</c>.</param>
     public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, IQueryable<T>> query, Action<QueryableGridOptions>? configure = null)
         where T : class where TDb : DbContext =>
         grid.FromDbContext<T, TDb>((db, _) => query(db), configure);
 
-    /// <summary>As above, with access to the <see cref="GridContext"/> (user, partition) for per-caller filtering.</summary>
+    /// <summary>
+    /// As above, with access to the <see cref="GridContext"/>. A grid is a read projection shared by every caller:
+    /// counts, group lists and memory caches are shared within a partition, so the query may depend on
+    /// <see cref="GridContext.Partition"/> (e.g. the tenant, with <c>PartitionBy</c>) but must not filter rows per user.
+    /// </summary>
     public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, GridContext, IQueryable<T>> query, Action<QueryableGridOptions>? configure = null)
         where T : class where TDb : DbContext =>
         grid.FromQueryable(ctx =>

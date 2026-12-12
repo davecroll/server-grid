@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
@@ -578,13 +579,30 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         Sort = _sorts.ToList(),
     };
 
+    /// <summary>
+    /// The caller's context, once the grid's <c>RequireAuthorization</c> policy allows them (the same rule as the HTTP
+    /// endpoints: any policy needs a signed-in user, a named one must also succeed).
+    /// </summary>
     private async ValueTask<GridContext> GetContextAsync()
     {
         if (_context is not null) return _context;
+        var definition = _definition!;
         var user = AuthenticationState is null
             ? new ClaimsPrincipal(new ClaimsIdentity())
             : (await AuthenticationState).User;
-        return _context ??= _definition!.CreateContext(Services, user);
+        if (definition.AuthorizationPolicy is { } policy)
+        {
+            if (user.Identity?.IsAuthenticated != true)
+                throw new UnauthorizedAccessException("Sign in to see this grid.");
+            if (policy.Length > 0)
+            {
+                var authorization = Services.GetService<IAuthorizationService>()
+                    ?? throw new InvalidOperationException($"Grid '{definition.Id}' requires the '{policy}' policy, but authorization is not registered (services.AddAuthorization()).");
+                if (!(await authorization.AuthorizeAsync(user, policy)).Succeeded)
+                    throw new UnauthorizedAccessException("You do not have access to this grid.");
+            }
+        }
+        return _context ??= definition.CreateContext(Services, user);
     }
 
     /// <summary>

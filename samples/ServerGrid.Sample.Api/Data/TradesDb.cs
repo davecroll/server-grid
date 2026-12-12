@@ -12,7 +12,8 @@ public sealed class TradesDb(DbContextOptions<TradesDb> options) : DbContext(opt
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // Trigram index on trader names, for the grids' fuzzy quick search (pg_trgm's % and <% operators).
+        // pg_trgm for the grids' fuzzy trader-name search. The GIN index serves searches on traders alone; the grids'
+        // quick search ORs across joined columns, which no index can serve, so Postgres evaluates it per trade.
         modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.Entity<Trader>(e =>
         {
