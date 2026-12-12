@@ -235,7 +235,7 @@ public sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheCo
             if (sorts.Count == 0 && quickSearch is not null && options.Search?.Rank is { } rank)
                 terms.Add($"({Expand(rank, quickSearch)}) DESC");
             terms.AddRange(sorts.Select(s => Column(s.Column) + (s.Descending ? " DESC" : " ASC")));
-            if (columns.RowKey is { } key && sorts.All(s => s.Column != key.Key)) terms.Add(Column(key.Key) + " ASC");
+            if (sorts.All(s => s.Column != columns.RowKey.Key)) terms.Add(Column(columns.RowKey.Key) + " ASC");
             if (terms.Count > 0) sql.Append(" ORDER BY ").Append(string.Join(", ", terms));
         }
 

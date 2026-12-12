@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
 namespace ServerGrid.Blazor;
@@ -28,6 +29,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private IServiceProvider Services { get; set; } = default!;
+    [Inject] private ILoggerFactory LoggerFactory { get; set; } = default!;
 
     /// <summary>Supplies the user for the grid's <see cref="GridContext"/> when the host cascades authentication state.</summary>
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
@@ -80,6 +82,16 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     [Parameter] public double MaxScrollHeight { get; set; } = 15_000_000;
 
     [Parameter] public EventCallback<TItem> OnRowClick { get; set; }
+
+    /// <summary>
+    /// Raised when rows fail to load, with the exception. The grid shows a message and a Retry button either way:
+    /// the exception's message for an invalid query or missing access, otherwise a generic message (the exception is
+    /// logged under <c>ServerGrid.Blazor</c>, never shown to the user).
+    /// </summary>
+    [Parameter] public EventCallback<Exception> OnLoadError { get; set; }
+
+    /// <summary>Placeholder of the quick-search box.</summary>
+    [Parameter] public string SearchPlaceholder { get; set; } = "Search…";
     [Parameter] public string? CssClass { get; set; }
 
     /// <summary>Toolbar title. Defaults to the schema's title.</summary>
@@ -144,13 +156,18 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private bool _hasRendered;
 
     internal IReadOnlyList<GridColumnState<TItem>> Columns => _columns;
-    private IEnumerable<GridColumnState<TItem>> VisibleColumns => _columns.Where(c => c.IsVisible).OrderBy(c => c.Frozen ? 0 : 1);
+    private IEnumerable<GridColumnState<TItem>> VisibleColumns => Authorized ? _columns.Where(c => c.IsVisible).OrderBy(c => c.Frozen ? 0 : 1) : [];
     private int VisibleColumnCount => _columns.Count(c => c.IsVisible);
     private double TableWidth => VisibleColumns.Sum(c => c.WidthPx);
     private bool HasActiveFilters => _filters.Count > 0 || _quickSearch is not null;
     private bool AnyMenuOpen => _menuColumn is not null || _columnChooserOpen;
     private string? EffectiveTitle => Title ?? _definition?.Schema.Title;
-    private bool CanQuickSearch => _definition?.Schema.Capabilities.QuickSearch ?? false;
+    private bool CanQuickSearch => Authorized && (_definition?.Schema.Capabilities.QuickSearch ?? false);
+
+    /// <summary>Whether the user may see this grid. Until then not even its columns are shown.</summary>
+    private bool Authorized => _definition is { AuthorizationPolicy: null } || _context is not null;
+    private ILogger Logger => _logger ??= LoggerFactory.CreateLogger("ServerGrid.Blazor");
+    private ILogger? _logger;
     private bool HasValueLists => _definition?.Schema.Capabilities.ValueLists ?? false;
 
     // ---- definition & columns -------------------------------------------------------------------
@@ -456,11 +473,12 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            // Bad filter values (GridQueryException), data-source failures: report them, never crash the circuit.
-            _loadError = ex.Message;
+            // Bad filter values, no access, data-source failures: report them, never crash the circuit.
+            _loadError = GridErrors.ForUser(ex, Logger, definition.Id);
             _rows = [];
             _totalCount = 0;
             _windowStateKey = null;
+            if (OnLoadError.HasDelegate) await OnLoadError.InvokeAsync(ex);
         }
         finally
         {
@@ -619,6 +637,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     /// <summary>Re-queries after a filter/sort/search change. Filters scroll back to the top; sorts keep the scroll position.</summary>
     private Task ReloadAsync(bool scrollToTop = false)
     {
+        _loadCts?.Cancel(); // the running load is for the old view: stop it instead of waiting for it
         _selectedRow = -1;
         if (scrollToTop)
         {
@@ -910,7 +929,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     /// <summary>Render key: the schema's row key value when there is one, otherwise the row object.</summary>
     private object RowKeyFor(GridRow row) =>
-        _definition?.Schema.RowKey is { } key ? _definition.RowAccessor.GetValue(row.Row, key) ?? row.Row : row.Row;
+        _definition is null ? row.Row : _definition.RowAccessor.GetValue(row.Row, _definition.Schema.RowKey) ?? row.Row;
 
     // ---- helpers --------------------------------------------------------------------------------
 
@@ -936,7 +955,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         get
         {
             if (_definitionError is not null) return string.Empty; // shown in the grid body
-            if (_loadError is not null) return "Error: " + _loadError;
+            if (_loadError is not null) return "Could not load rows";
             if (_totalCount < 0) return "Loading…";
             var rows = _totalCount.ToString("N0", CultureInfo.CurrentCulture) + (_countExact ? "" : "+");
             if (HasActiveFilters && _unfilteredCount is { } all && all != _totalCount)

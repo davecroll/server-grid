@@ -49,8 +49,9 @@ public sealed class DictionaryRowAccessor : IGridRowAccessor
 }
 
 /// <summary>
-/// Per-call context handed to data sources: who is asking and with which services. <see cref="Partition"/> scopes
-/// every cache (counts, in-memory data) so per-user or per-tenant data never leaks between callers.
+/// Per-call context handed to data sources: which grid, who is asking and with which services. A grid is a read
+/// projection shared by every caller; <see cref="Partition"/> (e.g. the tenant, set with <c>PartitionBy</c>) keys its
+/// caches. Access to a grid is decided by its authorization policy, not by the data source.
 /// </summary>
 public sealed class GridContext
 {

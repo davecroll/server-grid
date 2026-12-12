@@ -4,7 +4,10 @@ using System.Text.Json.Serialization;
 
 namespace ServerGrid;
 
-/// <summary>JSON settings for the ServerGrid wire protocol (camelCase names, camelCase protocol enums).</summary>
+/// <summary>
+/// JSON settings for the ServerGrid wire protocol: camelCase names and enums. Nullability is enforced, so
+/// <c>{"sort": null}</c> or an <c>and</c> filter without <c>filters</c> is a malformed request (400), not a crash.
+/// </summary>
 public static class ServerGridJson
 {
     public static JsonSerializerOptions Options { get; } = Create();
@@ -15,6 +18,8 @@ public static class ServerGridJson
         {
             AllowOutOfOrderMetadataProperties = true,
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            RespectNullableAnnotations = true,
+            RespectRequiredConstructorParameters = true,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
         return options;

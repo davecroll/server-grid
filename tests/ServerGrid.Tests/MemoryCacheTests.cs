@@ -46,7 +46,7 @@ public class MemoryCacheTests
     public async Task Loaded_rows_share_equal_strings()
     {
         // TestGrids.Detached has a new string per row for every text value, as a database returns them.
-        var rows = (await TestGrids.Cached().Rows(new GridQuery { EndRow = 2000, Sort = [new GridSort("id")] })).Rows!.Cast<Trade>().ToList();
+        var rows = (await TestGrids.Cached().Rows(new GridQuery { EndRow = 1000, Sort = [new GridSort("id")] })).Rows!.Cast<Trade>().ToList();
         foreach (var sameDesk in rows.GroupBy(t => t.Desk))
             Assert.All(sameDesk, t => Assert.Same(sameDesk.First().Desk, t.Desk));
         foreach (var sameTrader in rows.GroupBy(t => t.Trader.Name))
@@ -135,7 +135,7 @@ public class CustomQuickSearchTests
         var grid = TestGrids.Build("n", g => g.FromItems(TestGrids.Trades));
         Assert.True(grid.Schema.Capabilities.QuickSearch); // text columns are searchable by default
 
-        var numbers = new GridBuilder<Trade>("numbers").Column(t => t.Id).Column(t => t.Notional).FromItems(TestGrids.Trades).Build(TestGrids.Services);
+        var numbers = new GridBuilder<Trade>("numbers").RowKey(t => t.Id).Column(t => t.Id).Column(t => t.Notional).FromItems(TestGrids.Trades).Build(TestGrids.Services);
         Assert.False(numbers.Schema.Capabilities.QuickSearch);
     }
 

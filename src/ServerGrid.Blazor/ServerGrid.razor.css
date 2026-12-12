@@ -128,6 +128,7 @@
 }
 @keyframes sg-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .sg-empty { padding: 32px 12px; text-align: center; color: #777; }
+.sg-retry { margin-left: 8px; }
 
 /* ---- status bar --------------------------------------------------------------- */
 .sg-statusbar {

@@ -26,6 +26,11 @@ export interface ToColumnDefsOptions {
   locale?: string;
   /** Max values requested for a set filter. Default 2000. */
   valuesLimit?: number;
+  /**
+   * Called when a set filter's value list fails to load (the list then shows no values). Without it the error is
+   * logged with `console.error`.
+   */
+  onValuesError?: (error: unknown, column: string) => void;
 }
 
 const TEXT_OPTIONS = ['contains', 'notContains', 'equals', 'notEqual', 'startsWith', 'endsWith', 'blank', 'notBlank'];
@@ -250,8 +255,9 @@ function setFilterParams(
       .getValues(gridId, { column: column.key, filter, quickSearch, limit })
       .then((result) => p.success(result.hasBlanks ? [...result.values, null] : [...result.values]))
       .catch((error: unknown) => {
-        console.warn(`[servergrid] Failed to load values for '${column.key}':`, error);
         p.success([]);
+        if (options.onValuesError) options.onValuesError(error, column.key);
+        else console.error(`[servergrid] Failed to load values for '${column.key}':`, error);
       });
   };
   return params;

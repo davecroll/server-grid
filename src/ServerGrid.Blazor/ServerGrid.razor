@@ -16,13 +16,13 @@
                     {
                         <label class="sg-search">
                             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-                            <input type="search" placeholder="Search all text columns…" value="@_quickSearchInput" @oninput="OnQuickSearchInput" />
+                            <input type="search" placeholder="@SearchPlaceholder" aria-label="@SearchPlaceholder" value="@_quickSearchInput" @oninput="OnQuickSearchInput" />
                         </label>
                     }
                     <button type="button" class="sg-btn" disabled="@(!HasActiveFilters)" @onclick="ClearAllFiltersAsync">Clear filters</button>
                     <button type="button" class="sg-btn" disabled="@(_sorts.Count == 0)" @onclick="ClearSortAsync">Clear sort</button>
                     <div class="sg-menu-anchor">
-                        <button type="button" class="sg-btn @(_columnChooserOpen ? "sg-btn-open" : "")" @onclick="ToggleColumnChooser">
+                        <button type="button" class="sg-btn @(_columnChooserOpen ? "sg-btn-open" : "")" disabled="@(!Authorized)" @onclick="ToggleColumnChooser">
                             Columns <span class="sg-caret">▾</span>
                         </button>
                         @if (_columnChooserOpen)
@@ -172,7 +172,15 @@
                         {
                             <tr class="sg-row">
                                 <td class="sg-empty" colspan="@VisibleColumnCount">
-                                    @(_loadError is not null ? "Could not load rows: " + _loadError : "No rows match the current filters.")
+                                    @if (_loadError is not null)
+                                    {
+                                        <span role="alert">Could not load rows. @_loadError</span>
+                                        <button type="button" class="sg-btn sg-retry" @onclick="() => RefreshAsync()">Retry</button>
+                                    }
+                                    else
+                                    {
+                                        <text>No rows match the current filters.</text>
+                                    }
                                 </td>
                             </tr>
                         }

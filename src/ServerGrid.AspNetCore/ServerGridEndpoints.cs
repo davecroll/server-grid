@@ -94,6 +94,7 @@ public static class ServerGridEndpoints
     private static RouteHandlerBuilder ProducesGridErrors(this RouteHandlerBuilder builder) => builder
         .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden);
 
@@ -115,6 +116,10 @@ public static class ServerGridEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Malformed request body.", detail: ex.Message);
         }
+        catch (UnsupportedContentTypeException)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status415UnsupportedMediaType, title: "Send the request body as JSON (Content-Type: application/json).");
+        }
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
         {
             return Results.StatusCode(499);
@@ -132,7 +137,12 @@ public static class ServerGridEndpoints
         return result.Succeeded ? null : Results.Forbid();
     }
 
-    private static async Task<T> ReadAsync<T>(HttpContext http) where T : class =>
-        await http.Request.ReadFromJsonAsync<T>(ServerGridJson.Options, http.RequestAborted)
-        ?? throw new GridQueryException("Request body is required.");
+    private static async Task<T> ReadAsync<T>(HttpContext http) where T : class
+    {
+        if (!http.Request.HasJsonContentType()) throw new UnsupportedContentTypeException();
+        return await http.Request.ReadFromJsonAsync<T>(ServerGridJson.Options, http.RequestAborted)
+            ?? throw new GridQueryException("Request body is required.");
+    }
+
+    private sealed class UnsupportedContentTypeException : Exception;
 }

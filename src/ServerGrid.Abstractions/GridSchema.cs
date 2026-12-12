@@ -8,8 +8,8 @@ public sealed record GridSchema
     public required string Id { get; init; }
     public string? Title { get; init; }
 
-    /// <summary>Key of the column holding a unique row id, if any. Used for row identity and stable paging.</summary>
-    public string? RowKey { get; init; }
+    /// <summary>Key of the column holding the unique row id. Identifies rows and is the final sort key for stable paging.</summary>
+    public required string RowKey { get; init; }
 
     public required IReadOnlyList<GridColumnSchema> Columns { get; init; }
     /// <summary>

@@ -69,7 +69,8 @@ export interface GridColumn {
 export interface GridSchema {
   id: string;
   title?: string;
-  rowKey?: string;
+  /** Key of the column holding the unique row id. */
+  rowKey: string;
   columns: GridColumn[];
   capabilities?: GridCapabilities;
 }

@@ -109,11 +109,15 @@ app.MapServerGrids("/api/grids");
 app.MapOpenApi();                                       // + app.MapScalarApiReference() for a UI
 ```
 
+* `FromDbContext` needs `AddDbContextFactory<TDb>` (or the pooled variant): each grid call gets its own short-lived
+  context, because a grid runs several queries at once.
 * **Without `WithMemoryCache`** every request runs against the source: for EF Core and raw SQL, one SQL query per
   block (counts and group lists are cached for 30 seconds).
 * **With it** the grid's rows are loaded once per instance (shared by every user, or per tenant with `PartitionBy`)
   and refreshed in the background. Filtering, sorting, grouping and value lists run in memory. Quick searches go to
-  the source, so search results are the same with or without the cache. Equal strings are stored once, and EF Core
+  the source, so search results are the same with or without the cache. After changing the data, call
+  `IGridRegistry.Invalidate("trades")` to reload it on the next request. Loads and failed refreshes are logged
+  (category `ServerGrid.MemoryCache`); a failed refresh keeps the earlier data. Equal strings are stored once, and EF Core
   loads with identity resolution (one `Trader` object per trader), which keeps the copy small: about 35 MB for the
   100k-trade sample.
 * `LinkTo(value, template)` adds the link target (here `traderId`) to every row as an auxiliary value: it is sent

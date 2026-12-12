@@ -123,7 +123,9 @@ public class EfCoreTests : IAsyncLifetime
         Assert.Equal(expected.Select(t => t.Trader.Name), block.Rows!.Cast<Trade>().Select(t => t.Trader.Name));
 
         // FromDbContext loads with identity resolution: trades of one trader share one Trader object.
-        var all = (await Rows(_cached, new GridQuery { EndRow = Count })).Rows!.Cast<Trade>().ToList();
+        var all = new List<Trade>();
+        for (var start = 0; start < Count; start += 1000)
+            all.AddRange((await Rows(_cached, new GridQuery { StartRow = start, EndRow = start + 1000, Sort = [new GridSort("id")] })).Rows!.Cast<Trade>());
         Assert.Equal(all.Select(t => t.Trader.Id).Distinct().Count(), all.Select(t => t.Trader).Distinct(ReferenceEqualityComparer.Instance).Count());
 
         var groups = (await Rows(_cached, new GridQuery { GroupBy = ["trader"], EndRow = 1000 })).Groups!;
@@ -182,6 +184,15 @@ public class EndpointTests
         var bad = await http.PostAsJsonAsync("/api/grids/trades/rows", JsonNode.Parse("""{"sort":[{"column":"secret"}]}"""));
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         Assert.Contains("Unknown column", await bad.Content.ReadAsStringAsync());
+
+        // Malformed bodies are the client's fault: 400 (or 415), never a 500.
+        foreach (var body in new[] { """{"sort":null}""", """{"filter":{"type":"and"}}""", """{"filter":{"type":"or","filters":null}}""", "{\"endRow\":" })
+        {
+            var malformed = await http.PostAsync("/api/grids/trades/rows", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            Assert.True(malformed.StatusCode == HttpStatusCode.BadRequest, $"{body}: {(int)malformed.StatusCode}");
+        }
+        var notJson = await http.PostAsync("/api/grids/trades/rows", new StringContent("startRow=0", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded"));
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, notJson.StatusCode);
 
         Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/api/grids/nope/schema")).StatusCode);
     }

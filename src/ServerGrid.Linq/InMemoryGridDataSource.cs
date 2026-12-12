@@ -1,5 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ServerGrid.Linq;
 
@@ -38,6 +41,11 @@ public sealed class InMemoryGridOptions<T> : InMemoryGridOptions
 /// the grid partitions by tenant) in its own DI scope, and refreshed in the background. Filtered/sorted views and
 /// group lists are cached, so scrolling is an array slice. As a memory cache over another source, quick searches
 /// are sent to that source instead, so search behaves the same with or without the cache.
+/// <para>
+/// Loads are logged (category <c>ServerGrid.MemoryCache</c>). If a background refresh fails, the previous data keeps
+/// being served, the failure is logged as an error, and the refresh is retried no sooner than
+/// <see cref="RetryAfterFailure"/> later.
+/// </para>
 /// </summary>
 public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheControl
 {
@@ -45,6 +53,7 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
     private readonly InMemoryGridOptions _options;
     private readonly StringSharing<T>? _strings;
     private readonly IGridDataSource? _searchSource;
+    private IGridCacheControl? _sourceCache;
     private readonly ConcurrentDictionary<string, Partition> _partitions = new();
 
     /// <summary>Serves the rows <paramref name="loader"/> returns. The rows belong to the grid: equal strings in text columns are shared.</summary>
@@ -56,14 +65,21 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
         : this(columns, (_, _) => Task.FromResult<IReadOnlyList<T>>(items as T[] ?? items.ToArray()), options, shareStrings: false, searchSource: null) { }
 
     /// <summary>A memory cache over <paramref name="source"/>: every row is loaded from it once; quick searches go to it.</summary>
-    public static InMemoryGridDataSource<T> Over(IGridDataSource source, GridColumnMap<T> columns, GridCacheOptions? options = null)
+    public static InMemoryGridDataSource<T> Over(IGridDataSource source, GridColumnMap<T> columns, GridCacheOptions? options = null) =>
+        Over(source, columns, options, source as IGridCacheControl);
+
+    /// <summary>As above; <paramref name="sourceCache"/> is the source's own cache (under any decorators), invalidated with this one.</summary>
+    internal static InMemoryGridDataSource<T> Over(IGridDataSource source, GridColumnMap<T> columns, GridCacheOptions? options, IGridCacheControl? sourceCache)
     {
         async Task<IReadOnlyList<T>> LoadAll(GridContext context, CancellationToken cancellationToken)
         {
             var all = await source.GetRowsAsync(new GridQuery { StartRow = 0, EndRow = int.MaxValue, IncludeRowCount = false }, context, cancellationToken);
             return (all.Rows ?? []).Cast<T>().ToArray();
         }
-        return new InMemoryGridDataSource<T>(columns, LoadAll, InMemoryGridOptions.From(options ?? new GridCacheOptions()), shareStrings: true, searchSource: source);
+        return new InMemoryGridDataSource<T>(columns, LoadAll, InMemoryGridOptions.From(options ?? new GridCacheOptions()), shareStrings: true, searchSource: source)
+        {
+            _sourceCache = sourceCache,
+        };
     }
 
     private InMemoryGridDataSource(GridColumnMap<T> columns, Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> loader,
@@ -75,6 +91,9 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
         _strings = shareStrings ? new StringSharing<T>(columns) : null;
         _searchSource = searchSource;
     }
+
+    /// <summary>The shortest wait before a failed background refresh is tried again.</summary>
+    public static TimeSpan RetryAfterFailure { get; } = TimeSpan.FromSeconds(30);
 
     public GridColumnMap<T> Columns { get; }
     public GridCapabilities Capabilities => GridCapabilities.All;
@@ -99,7 +118,7 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
     {
         if (partition is null) _partitions.Clear();
         else _partitions.TryRemove(partition, out _);
-        (_searchSource as IGridCacheControl)?.Invalidate(partition);
+        _sourceCache?.Invalidate(partition);
     }
 
     /// <summary>The engine for the caller's partition, loading or refreshing data as needed.</summary>
@@ -109,24 +128,47 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
         var current = partition.Current;
         if (current is not null)
         {
-            if (_options.RefreshInterval is { } interval && DateTimeOffset.UtcNow - current.LoadedAt > interval)
-                _ = partition.StartLoad(() => LoadAsync(context)); // stale-while-revalidate
+            var now = DateTimeOffset.UtcNow;
+            if (_options.RefreshInterval is { } interval && now - current.LoadedAt > interval && now >= partition.RetryAt)
+                _ = partition.StartLoad(Loader(context, refresh: true)); // stale-while-revalidate
             return current.Engine;
         }
-        var loaded = await partition.StartLoad(() => LoadAsync(context)).WaitAsync(cancellationToken);
+        var loaded = await partition.StartLoad(Loader(context, refresh: false)).WaitAsync(cancellationToken);
         return loaded.Engine;
     }
 
-    private async Task<Snapshot> LoadAsync(GridContext context)
+    /// <summary>
+    /// The load for a partition. Services are resolved now, while the caller's scope is alive: the load runs in the
+    /// background, in its own DI scope, and may outlive the request or circuit that triggered it.
+    /// </summary>
+    private Func<Task<Snapshot>> Loader(GridContext context, bool refresh)
     {
-        // Own DI scope: the load outlives (and must not depend on) the request or circuit that triggered it.
         var scopeFactory = context.Services.GetService<IServiceScopeFactory>();
-        await using var scope = scopeFactory?.CreateAsyncScope();
-        var loadContext = scope is { } s ? context.WithServices(s.ServiceProvider) : context;
-        var items = await _loader(loadContext, CancellationToken.None);
-        var array = items as T[] ?? items.ToArray();
-        _strings?.Apply(array);
-        return new Snapshot(new InMemoryGridEngine<T>(Columns, array, _options), DateTimeOffset.UtcNow);
+        var logger = context.Services.GetService<ILoggerFactory>()?.CreateLogger("ServerGrid.MemoryCache") ?? NullLogger.Instance;
+        return async () =>
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                await using var scope = scopeFactory?.CreateAsyncScope();
+                var loadContext = scope is { } s ? context.WithServices(s.ServiceProvider) : context;
+                var items = await _loader(loadContext, CancellationToken.None);
+                var array = items as T[] ?? items.ToArray();
+                _strings?.Apply(array);
+                logger.LogInformation("Grid '{GridId}' loaded {RowCount} rows into memory for partition '{Partition}' in {ElapsedMs:F0} ms.",
+                    context.GridId, array.Length, context.Partition, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return new Snapshot(new InMemoryGridEngine<T>(Columns, array, _options), DateTimeOffset.UtcNow);
+            }
+            catch (Exception ex)
+            {
+                if (refresh)
+                    logger.LogError(ex, "Grid '{GridId}' failed to refresh its memory cache for partition '{Partition}'. It keeps serving the data loaded earlier and retries in {RetrySeconds} s or later.",
+                        context.GridId, context.Partition, RetryAfterFailure.TotalSeconds);
+                else
+                    logger.LogError(ex, "Grid '{GridId}' failed to load its memory cache for partition '{Partition}'.", context.GridId, context.Partition);
+                throw;
+            }
+        };
     }
 
     private sealed record Snapshot(InMemoryGridEngine<T> Engine, DateTimeOffset LoadedAt);
@@ -136,6 +178,9 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
         private readonly Lock _lock = new();
         private Task<Snapshot>? _loading;
         public Snapshot? Current { get; private set; }
+
+        /// <summary>No refresh is started before this time (set after a failed load).</summary>
+        public DateTimeOffset RetryAt { get; private set; }
 
         public Task<Snapshot> StartLoad(Func<Task<Snapshot>> load)
         {
@@ -149,6 +194,11 @@ public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheContr
                     lock (_lock)
                     {
                         if (t.IsCompletedSuccessfully) Current = t.Result;
+                        else
+                        {
+                            _ = t.Exception; // observed: already logged, and a background refresh has no awaiter
+                            RetryAt = DateTimeOffset.UtcNow + RetryAfterFailure;
+                        }
                         _loading = null;
                     }
                 }, TaskScheduler.Default);

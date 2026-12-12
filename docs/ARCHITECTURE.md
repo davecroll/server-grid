@@ -78,10 +78,11 @@ classDiagram
         <<interface>>
         +IReadOnlyCollection~string~ GridIds
         +Find(string id) GridDefinition?
+        +Invalidate(string gridId, string? partition)
     }
     class GridRegistry
     IGridRegistry <|.. GridRegistry
-    GridRegistry o-- "*" IGridConfiguration : lazily builds
+    GridRegistry o-- "*" IGridConfiguration : builds once, at startup
 
     class GridDefinition {
         +GridSchema Schema
@@ -518,8 +519,8 @@ classDiagram
     class IDbContextFactory { <<EF Core>> }
 ```
 
-`FromDbContext` creates a short-lived `DbContext` for each call from `IDbContextFactory<TDb>` (a Blazor circuit can
-issue concurrent grid requests, which a shared context cannot handle), uses `AsNoTracking`, EF's async APIs, and
+`FromDbContext` creates a short-lived `DbContext` for each call from `IDbContextFactory<TDb>`, which is required (the
+grid fails at startup without one): a grid runs blocks, counts and value lists at once, which one context cannot, uses `AsNoTracking`, EF's async APIs, and
 LIKE with escaped wildcards for case-insensitive text matching (`lower(col) LIKE lower(p)` by default, or a provider
 function such as Npgsql's `ILIKE`).
 
@@ -590,7 +591,7 @@ sequenceDiagram
     B->>N: POST /api/grids/trades/rows {GridQuery}
     N->>E: proxy
     E->>R: Find("trades")
-    R-->>E: GridDefinition (built lazily, once)
+    R-->>E: GridDefinition (built once, at startup)
     E->>E: authorize (grid's policy)
     E->>D: CreateContext(services, user) → partition
     E->>D: GetRowsAsync(query, context)

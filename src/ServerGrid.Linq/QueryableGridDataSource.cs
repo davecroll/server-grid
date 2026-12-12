@@ -179,21 +179,37 @@ public sealed class QueryableGridDataSource<T> : IGridDataSource, IGridCacheCont
     /// Projects rows with a member-init (<c>new T { A = x.A, Trader = x.Trader, ... }</c>) assigning the members the
     /// columns read: the selected columns (<see cref="GridQuery.Select"/>) plus the row key, or every column. This
     /// loads navigations a column reads through (EF Core joins them) and leaves out members no requested column needs.
-    /// Falls back to the unprojected rows when <typeparamref name="T"/> has no parameterless constructor or a member
-    /// cannot be assigned.
+    /// Falls back to the unprojected rows when <typeparamref name="T"/> cannot be projected (see
+    /// <see cref="WhyNotProjectable"/>); EF grids that need the projection refuse to build instead.
     /// </summary>
     private IQueryable<T> Project(IQueryable<T> source, IReadOnlyList<string>? select)
     {
         if (typeof(T).GetConstructor(Type.EmptyTypes) is null) return source;
         var columns = select is null
             ? Columns.Columns
-            : select.Append(Columns.RowKey?.Key).OfType<string>().Distinct().Select(k => Columns[k]).ToList();
+            : select.Append(Columns.RowKey.Key).Distinct().Select(k => Columns[k]).ToList();
         var members = columns.SelectMany(c => c.RootMembers).Distinct().ToList();
         if (members.Count == 0 || !members.All(Assignable)) return source;
 
         var x = Expression.Parameter(typeof(T), "x");
         var init = Expression.MemberInit(Expression.New(typeof(T)), members.Select(m => Expression.Bind(m, Expression.MakeMemberAccess(x, m))));
         return source.Select(Expression.Lambda<Func<T, T>>(init, x));
+    }
+
+    /// <summary>
+    /// Why rows cannot be projected to load the related objects the columns read through, or null when they can (or
+    /// no column needs it). Without the projection, a query provider that does not load navigations by itself (EF
+    /// Core) would leave those columns blank.
+    /// </summary>
+    internal static string? WhyNotProjectable(GridColumnMap<T> columns)
+    {
+        var through = columns.Columns.FirstOrDefault(c => c.ReadsThroughNavigation);
+        if (through is null) return null;
+        if (typeof(T).GetConstructor(Type.EmptyTypes) is null)
+            return $"column '{through.Key}' reads a related object, which is loaded by projecting into a new {typeof(T).Name}, but {typeof(T).Name} has no parameterless constructor";
+        var fixedMember = columns.Columns.SelectMany(c => c.RootMembers).FirstOrDefault(m => !Assignable(m));
+        return fixedMember is null ? null
+            : $"column '{through.Key}' reads a related object, which is loaded by projecting into a new {typeof(T).Name}, but {typeof(T).Name}.{fixedMember.Name} cannot be set (make it settable or init-only)";
     }
 
     private static bool Assignable(System.Reflection.MemberInfo member) =>

@@ -83,11 +83,14 @@ public class ProtocolTests
     }
 
     [Fact]
-    public void Block_size_is_capped()
+    public void Blocks_larger_than_the_limit_are_rejected()
     {
+        // Clamping would make a full block look short, which a client reads as the last block: rows would vanish.
         var grid = TestGrids.InMemory();
-        var n = GridQueryNormalizer.Normalize(new GridQuery { StartRow = 10, EndRow = 1_000_000 }, grid.Schema, grid.Limits);
-        Assert.Equal(10 + grid.Limits.MaxBlockSize, n.EndRow);
+        var max = grid.Limits.MaxBlockSize;
+        Assert.Equal(10 + max, GridQueryNormalizer.Normalize(new GridQuery { StartRow = 10, EndRow = 10 + max }, grid.Schema, grid.Limits).EndRow);
+        var ex = Assert.Throws<GridQueryException>(() => GridQueryNormalizer.Normalize(new GridQuery { StartRow = 10, EndRow = 11 + max }, grid.Schema, grid.Limits));
+        Assert.Contains($"at most {max} rows", ex.Message);
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 @* Excel-style sort & filter drop-down for one column of a ServerGrid. *@
 @implements IDisposable
+@using Microsoft.Extensions.Logging
+@inject ILoggerFactory LoggerFactory
 
 <div class="cfm @(AlignRight ? "cfm-right" : "")" @onclick:stopPropagation @onkeydown:stopPropagation>
     <div class="cfm-section cfm-actions">
@@ -210,7 +212,7 @@
         }
         catch (Exception ex)
         {
-            _error = "Could not load values: " + ex.Message;
+            _error = "Could not load values. " + GridErrors.ForUser(ex, LoggerFactory.CreateLogger("ServerGrid.Blazor"), null);
         }
         finally
         {

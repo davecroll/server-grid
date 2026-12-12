@@ -70,7 +70,7 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
     public IQueryable<T> ApplySort(IQueryable<T> source, IReadOnlyList<GridSort> sorts, bool rowKeyTieBreaker, IComparer<string>? stringComparer = null, string? quickSearch = null)
     {
         var all = sorts.ToList();
-        if (rowKeyTieBreaker && columns.RowKey is { } key && all.All(s => s.Column != key.Key)) all.Add(new GridSort(key.Key));
+        if (rowKeyTieBreaker && all.All(s => s.Column != columns.RowKey.Key)) all.Add(new GridSort(columns.RowKey.Key));
 
         var first = true;
         if (sorts.Count == 0 && !string.IsNullOrWhiteSpace(quickSearch) && _search is { Ranks: true })

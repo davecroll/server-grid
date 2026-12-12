@@ -40,6 +40,12 @@ public sealed class GridDefinition
     public GridLimits Limits { get; init; } = GridLimits.Default;
 
     /// <summary>
+    /// The grid's caches, for <see cref="IGridRegistry.Invalidate"/>: the source's own (cached counts, in-memory rows)
+    /// or the memory cache over it. Kept separately because <see cref="DataSource"/> may be wrapped by decorators.
+    /// </summary>
+    public IGridCacheControl? CacheControl { get; init; }
+
+    /// <summary>
     /// Creates a memory cache over <see cref="DataSource"/>, used when the grid is registered with
     /// <c>WithMemoryCache()</c>. Set by grid builders that know how to hold their rows in memory; null when the grid
     /// cannot be cached (or already runs in memory).
@@ -53,10 +59,12 @@ public sealed class GridDefinition
     {
         if (CreateMemoryCache is null)
             throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory (FromItems, FromLoader), or its source cannot load all rows at once (an adapter without CanLoadAll, or FromSource without cacheable).");
+        var cache = CreateMemoryCache(options);
         return new GridDefinition
         {
             Schema = Schema,
-            DataSource = CreateMemoryCache(options),
+            DataSource = cache,
+            CacheControl = cache as IGridCacheControl,
             RowAccessor = RowAccessor,
             RowType = RowType,
             PartitionBy = PartitionBy,
@@ -86,12 +94,20 @@ public interface IGridRegistry
 {
     IReadOnlyCollection<string> GridIds { get; }
     GridDefinition? Find(string id);
+
+    /// <summary>
+    /// Drops a grid's cached data (its memory cache, cached counts and group lists), for one partition or for all
+    /// when <paramref name="partition"/> is null, so the next request reads fresh data. Call it after changing the
+    /// data a grid shows. A grid without caches ignores it.
+    /// </summary>
+    /// <exception cref="ArgumentException">No grid has this id.</exception>
+    void Invalidate(string gridId, string? partition = null);
 }
 
 /// <summary>
 /// One grid, registered in DI on its own (<c>services.AddGrid&lt;TradesGrid&gt;()</c>), typically by the feature that
 /// owns it. Implementations are singletons created by DI, so they can take constructor dependencies.
-/// <see cref="Build"/> runs once, lazily, on first use.
+/// <see cref="Build"/> runs once, when the app starts, so a misconfigured grid stops the app instead of failing a request.
 /// </summary>
 public interface IGridConfiguration
 {
@@ -130,6 +146,12 @@ public sealed class GridRegistry : IGridRegistry
     public IReadOnlyCollection<string> GridIds => _grids.Keys;
 
     public GridDefinition? Find(string id) => _grids.TryGetValue(id, out var lazy) ? lazy.Value : null;
+
+    public void Invalidate(string gridId, string? partition = null)
+    {
+        var definition = Find(gridId) ?? throw new ArgumentException($"No grid has the id '{gridId}'.", nameof(gridId));
+        (definition.CacheControl ?? definition.DataSource as IGridCacheControl)?.Invalidate(partition);
+    }
 }
 
 /// <summary>Thrown for invalid queries (unknown columns, bad values, limits exceeded). Hosts map it to HTTP 400.</summary>

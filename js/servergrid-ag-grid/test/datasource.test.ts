@@ -1,6 +1,6 @@
 import type { IServerSideGetRowsParams } from 'ag-grid-community';
 import { describe, expect, it, vi } from 'vitest';
-import { createGetRowId, createServerSideDatasource, getGroupChildCount, getRowId, type ServerSideRowsRequest } from '../src';
+import { createGetRowId, createServerSideDatasource, getGroupChildCount, getRowId, type GridQuery, type GridRowsResult, type ServerSideRowsRequest } from '../src';
 import { flush, mockClient } from './helpers';
 import { tradesSchema } from './tradesSchema';
 
@@ -71,6 +71,43 @@ describe('createServerSideDatasource', () => {
     expect(p.success).toHaveBeenCalledWith({ rowData: [{ id: 1 }], rowCount: 101 });
   });
 
+  it('aborts and drops requests for an old view when a new view is requested', async () => {
+    const pending: { signal: AbortSignal; resolve: (r: GridRowsResult) => void }[] = [];
+    const getRows = vi.fn(
+      (_id: string, _q: GridQuery, signal?: AbortSignal) =>
+        new Promise<GridRowsResult>((resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          pending.push({ signal: signal!, resolve });
+        }),
+    );
+    const onRowsLoaded = vi.fn();
+    const onError = vi.fn();
+    let search = 'old';
+    const ds = createServerSideDatasource({ client: mockClient({ getRows }), gridId: 'trades', schema: tradesSchema, getQuickSearch: () => search, onRowsLoaded, onError });
+
+    const oldBlock = params({});
+    const oldSecondBlock = params({ startRow: 100, endRow: 200 });
+    ds.getRows(oldBlock);
+    ds.getRows(oldSecondBlock); // same view: both stay in flight
+    expect(pending.map((p) => p.signal.aborted)).toEqual([false, false]);
+
+    search = 'new';
+    const newBlock = params({});
+    ds.getRows(newBlock);
+    expect(pending.map((p) => p.signal.aborted)).toEqual([true, true, false]);
+
+    pending[0].resolve({ rows: [{ id: 1 }], rowCount: 1 }); // a late answer for the old view
+    pending[2].resolve({ rows: [{ id: 2 }], rowCount: 1 });
+    await flush();
+    expect(oldBlock.success).not.toHaveBeenCalled();
+    // Every aborted request is still settled: AG Grid frees a request slot only on success or fail.
+    expect(oldBlock.fail).toHaveBeenCalledTimes(1);
+    expect(oldSecondBlock.fail).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(newBlock.success).toHaveBeenCalledWith({ rowData: [{ id: 2 }], rowCount: 1 });
+    expect(onRowsLoaded).toHaveBeenCalledTimes(1);
+  });
+
   it('calls fail and onError on errors', async () => {
     const onError = vi.fn();
     const ds = createServerSideDatasource({
@@ -109,8 +146,7 @@ describe('createServerSideDatasource', () => {
 
 describe('row ids', () => {
   it('uses the row key for leaves', () => {
-    const fn = createGetRowId(tradesSchema)!;
+    const fn = createGetRowId(tradesSchema);
     expect(fn({ data: { id: 100001 }, level: 0 } as any)).toBe('100001');
-    expect(createGetRowId({ rowKey: undefined })).toBeUndefined();
   });
 });

@@ -17,6 +17,9 @@ import { createServerSideDatasource } from '../datasource';
 import { capabilitiesOf, type GridQuery, type GridSchema } from '../protocol';
 import { createGetRowId, getGroupChildCount } from '../rows';
 
+/** The most rows the server returns in one block (`GridLimits.MaxBlockSize`). */
+const MAX_BLOCK_SIZE = 1000;
+
 export interface UseServerGridOptions {
   gridId: string;
   /** Base URL of the grids API. Default `/api/grids` (same origin; proxy it to the ASP.NET API). */
@@ -31,12 +34,15 @@ export interface UseServerGridOptions {
   quickSearchDebounceMs?: number;
   /** AG Grid theme. Default `themeQuartz`. */
   theme?: Theme | 'legacy';
-  /** Server-side cache block size. Default 100. */
+  /** Rows per request (AG Grid's cache block size). Default 100; at most 1000, the server's limit. */
   cacheBlockSize?: number;
   /** Blocks kept per cache before purging. Default 20. */
   maxBlocksInCache?: number;
-  /** Called when the schema or a block of rows fails to load. */
-  onError?: (error: unknown, query?: GridQuery) => void;
+  /**
+   * Called when the schema, a block of rows or a set filter's value list fails to load. `query` is set for row
+   * blocks, `column` for value lists.
+   */
+  onError?: (error: unknown, context?: { query?: GridQuery; column?: string }) => void;
 }
 
 /** The props `useServerGrid` builds for `<AgGridReact {...gridProps} />`. */
@@ -116,7 +122,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       (error: unknown) => {
         if (controller.signal.aborted) return;
         setSchemaState({ gridId, schema: null, error });
-        latest.current.onError?.(error);
+        latest.current.onError?.(error, {});
       },
     );
     return () => controller.abort();
@@ -145,9 +151,12 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
   const [rowsError, setRowsError] = useState<unknown>(undefined);
   const [filterActive, setFilterActive] = useState(false);
 
+  // Another grid: its view starts afresh (the search box too).
   useEffect(() => {
     setRowCount(undefined);
     setRowsError(undefined);
+    setQuickSearch('');
+    appliedQuickSearch.current = '';
   }, [gridId]);
 
   const getQuickSearch = useCallback(() => appliedQuickSearch.current, []);
@@ -165,13 +174,22 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       },
       onError: (error, query) => {
         setRowsError(error);
-        latest.current.onError?.(error, query);
+        latest.current.onError?.(error, { query });
       },
     });
   }, [client, gridId, schema, getQuickSearch]);
 
   const columnDefs = useMemo(
-    () => (schema ? toColumnDefs(schema, { client, gridId, getQuickSearch, overrides: columnOverrides }) : []),
+    () =>
+      schema
+        ? toColumnDefs(schema, {
+            client,
+            gridId,
+            getQuickSearch,
+            overrides: columnOverrides,
+            onValuesError: (error, column) => latest.current.onError?.(error, { column }),
+          })
+        : [],
     [schema, client, gridId, getQuickSearch, columnOverrides],
   );
 
@@ -222,7 +240,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       autoGroupColumnDef: { headerName: 'Group', minWidth: 220 },
       getRowId,
       getChildCount: (data: unknown) => getGroupChildCount(data) ?? 0,
-      cacheBlockSize,
+      cacheBlockSize: Math.min(cacheBlockSize, MAX_BLOCK_SIZE),
       maxBlocksInCache,
       blockLoadDebounceMillis: 50,
       purgeClosedRowNodes: true,

@@ -40,6 +40,22 @@ public sealed class LinqGridColumn<T>
     internal IReadOnlyList<MemberInfo> RootMembers => _rootMembers ??= RootMemberCollector.Collect(Selector);
     private IReadOnlyList<MemberInfo>? _rootMembers;
 
+    /// <summary>Whether the selector reads a member of a related object (<c>t.Trader.Name</c>), i.e. a navigation in EF.</summary>
+    internal bool ReadsThroughNavigation => new NavigationFinder(Selector.Parameters[0]).Find(Selector.Body);
+
+    private sealed class NavigationFinder(ParameterExpression parameter) : ExpressionVisitor
+    {
+        private bool _found;
+        public bool Find(Expression body) { Visit(body); return _found; }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node.Expression is MemberExpression { Expression: var root } inner && root == parameter && !inner.Type.IsValueType && inner.Type != typeof(string))
+                _found = true;
+            return base.VisitMember(node);
+        }
+    }
+
     private static Expression NullSafeBox(Expression body, ParameterExpression parameter)
     {
         // Intermediate reference-typed members along the path (t.A, t.A.B for t.A.B.C), outermost first.
@@ -84,16 +100,16 @@ public sealed class GridColumnMap<T>
 {
     private readonly Dictionary<string, LinqGridColumn<T>> _byKey;
 
-    public GridColumnMap(IEnumerable<LinqGridColumn<T>> columns, string? rowKey)
+    public GridColumnMap(IEnumerable<LinqGridColumn<T>> columns, string rowKey)
     {
         Columns = columns.ToList();
         _byKey = Columns.ToDictionary(c => c.Key, StringComparer.Ordinal);
-        if (rowKey is not null && !_byKey.ContainsKey(rowKey)) throw new InvalidOperationException($"Row key '{rowKey}' is not a column.");
-        RowKey = rowKey is null ? null : _byKey[rowKey];
+        RowKey = _byKey.TryGetValue(rowKey, out var key) ? key
+            : throw new InvalidOperationException($"Row key '{rowKey}' is not a column. Add it with .Column(...), hidden if you don't want to show it.");
     }
 
     public IReadOnlyList<LinqGridColumn<T>> Columns { get; }
-    public LinqGridColumn<T>? RowKey { get; }
+    public LinqGridColumn<T> RowKey { get; }
 
     /// <summary>Search the grid adds to quick search (<c>GridBuilder.QuickSearch</c>), or null.</summary>
 

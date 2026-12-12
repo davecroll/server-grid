@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using ServerGrid.EntityFrameworkCore;
 using ServerGrid.Linq;
 using ServerGridSample.Data;
 
@@ -41,5 +42,46 @@ public class StartupValidationTests
             services.AddGrid("y", _ => new GridBuilder<Trade>("y").Column(t => t.Id).Build(TestGrids.Services)); // no source
         }));
         Assert.Contains("2 grids are misconfigured", several.Message);
+    }
+
+    [Fact]
+    public void Every_grid_needs_a_row_key()
+    {
+        // Without one, a query with no user sort has no ORDER BY, and blocks could repeat or skip rows.
+        var builder = new GridBuilder<Trade>("keyless").Column(t => t.Id).Column(t => t.Desk).FromItems(TestGrids.Trades);
+        var error = Assert.Throws<InvalidOperationException>(() => builder.Build(TestGrids.Services));
+        Assert.Contains("has no RowKey", error.Message);
+
+        var notAColumn = new GridBuilder<Trade>("k").RowKey(t => t.Id).Column(t => t.Desk).FromItems(TestGrids.Trades);
+        Assert.Contains("'id' is not a column", Assert.Throws<InvalidOperationException>(() => notAColumn.Build(TestGrids.Services)).Message);
+    }
+
+    [Fact]
+    public void An_ef_grid_needs_a_DbContext_factory()
+    {
+        // A grid runs blocks, counts and value lists at once; a single scoped DbContext would throw on the second.
+        var services = new ServiceCollection().AddDbContext<TradesDb>().BuildServiceProvider();
+        var builder = new GridBuilder<Trade>("ef").RowKey(t => t.Id).Column(t => t.Id).FromDbContext<Trade, TradesDb>(db => db.Trades);
+        var error = Assert.Throws<InvalidOperationException>(() => builder.Build(services));
+        Assert.Contains("AddDbContextFactory<TradesDb>", error.Message);
+    }
+
+    public sealed record TradeView(int Id, Trader Trader);
+
+    [Fact]
+    public void An_ef_grid_must_be_able_to_load_the_related_objects_its_columns_read()
+    {
+        // EF loads t.Trader only through a projection into a new row; a positional record can't be projected that
+        // way, and the trader column would silently show blanks.
+        var services = new ServiceCollection().AddDbContextFactory<TradesDb>().BuildServiceProvider();
+        var builder = new GridBuilder<TradeView>("view").RowKey(t => t.Id).Column(t => t.Id).Column("trader", t => t.Trader.Name)
+            .FromDbContext<TradeView, TradesDb>(db => db.Trades.Select(t => new TradeView(t.Id, t.Trader)));
+        var error = Assert.Throws<InvalidOperationException>(() => builder.Build(services));
+        Assert.Contains("column 'trader' reads a related object", error.Message);
+        Assert.Contains("no parameterless constructor", error.Message);
+
+        var direct = new GridBuilder<TradeView>("direct").RowKey(t => t.Id).Column(t => t.Id)
+            .FromDbContext<TradeView, TradesDb>(db => db.Trades.Select(t => new TradeView(t.Id, t.Trader)));
+        direct.Build(services); // no column reads through a navigation: fine
     }
 }

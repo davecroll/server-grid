@@ -57,7 +57,10 @@ public sealed class GridBuilder<T>
 
     public GridBuilder<T> Title(string title) { _title = title; return this; }
 
-    /// <summary>The unique row id. Must also be a column. Used for row identity, stable paging and loading rows by key.</summary>
+    /// <summary>
+    /// The unique row id. Required, and must also be a column: it identifies rows in the front ends and is the final
+    /// sort key, so that blocks page in a stable order.
+    /// </summary>
     public GridBuilder<T> RowKey<TKey>(Expression<Func<T, TKey>> key) { _rowKey = key; return this; }
 
     /// <summary>
@@ -83,11 +86,19 @@ public sealed class GridBuilder<T>
         FromQueryable(ctx => new QuerySource<T>(query(ctx)), configure);
 
     /// <summary>As above, with a query that owns a disposable resource (e.g. a DbContext created per call).</summary>
-    public GridBuilder<T> FromQueryable(Func<GridContext, QuerySource<T>> query, Action<QueryableGridOptions<T>>? configure = null)
+    public GridBuilder<T> FromQueryable(Func<GridContext, QuerySource<T>> query, Action<QueryableGridOptions<T>>? configure = null) =>
+        FromQueryable(query, configure, check: null);
+
+    /// <summary>As above; <paramref name="check"/> runs when the grid is built (at startup) to fail early.</summary>
+    internal GridBuilder<T> FromQueryable(Func<GridContext, QuerySource<T>> query, Action<QueryableGridOptions<T>>? configure, Action<GridColumnMap<T>, IServiceProvider>? check)
     {
         var options = new QueryableGridOptions<T>();
         configure?.Invoke(options);
-        return FromSource((columns, _) => new QueryableGridDataSource<T>(columns, query, options), cacheable: true, customSearch: options.Search is not null);
+        return FromSource((columns, services) =>
+        {
+            check?.Invoke(columns, services);
+            return new QueryableGridDataSource<T>(columns, query, options);
+        }, cacheable: true, customSearch: options.Search is not null);
     }
 
     /// <summary>Serves a fixed in-memory collection, used as is.</summary>
@@ -219,7 +230,8 @@ public sealed class GridBuilder<T>
         if (_columns.Count == 0) throw new InvalidOperationException($"Grid '{Id}' has no columns.");
         if (_source is null) throw new InvalidOperationException($"Grid '{Id}' has no data source (FromQueryable, FromDbContext, FromSql, FromLoader, FromItems, FromAdapter, FromRows or FromSource).");
 
-        var rowKey = _rowKey is null ? null : GridKeys.FromExpression(_rowKey) ?? throw new InvalidOperationException("RowKey must be a member expression.");
+        if (_rowKey is null) throw new InvalidOperationException($"Grid '{Id}' has no RowKey. Add .RowKey(t => t.Id): a unique column, used to identify rows and to page in a stable order.");
+        var rowKey = GridKeys.FromExpression(_rowKey) ?? throw new InvalidOperationException($"Grid '{Id}': RowKey must be a member expression, e.g. t => t.Id.");
         var linqColumns = WithLinkColumns().Select(c => new LinqGridColumn<T>(c.Column.Build(), c.Selector)).ToList();
         var duplicate = linqColumns.GroupBy(c => c.Key).FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null) throw new InvalidOperationException($"Grid '{Id}' has two columns with key '{duplicate.Key}'.");
@@ -227,6 +239,7 @@ public sealed class GridBuilder<T>
         ValidateLinks(map);
 
         var (source, cacheable, search) = _source(map, services);
+        var sourceCache = source as IGridCacheControl; // decorators wrap it; invalidation must still reach it
         foreach (var decorate in _decorators) source = decorate(source, map, services);
 
         // Quick search: with the grid's own search the columns' "contains" no longer applies; with the default it needs
@@ -254,12 +267,13 @@ public sealed class GridBuilder<T>
         {
             Schema = schema,
             DataSource = source,
+            CacheControl = sourceCache,
             RowAccessor = new LinqRowAccessor<T>(map),
             RowType = typeof(T),
             PartitionBy = _partitionBy,
             AuthorizationPolicy = _policy,
             Limits = _limits,
-            CreateMemoryCache = cacheable ? options => InMemoryGridDataSource<T>.Over(source, map, options) : null,
+            CreateMemoryCache = cacheable ? options => InMemoryGridDataSource<T>.Over(source, map, options, sourceCache) : null,
         };
     }
 

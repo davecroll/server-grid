@@ -7,10 +7,11 @@ namespace ServerGrid.EntityFrameworkCore;
 public static class EfCoreGridBuilderExtensions
 {
     /// <summary>
-    /// Serves the grid from an EF Core query. Each call gets its own DbContext from <see cref="IDbContextFactory{TContext}"/>
-    /// (register one with <c>AddDbContextFactory</c>/<c>AddPooledDbContextFactory</c>), disposed when the call ends —
-    /// so concurrent requests from one Blazor circuit never share a context. Without a factory the request-scoped
-    /// <typeparamref name="TDb"/> is used. Queries are no-tracking (with identity resolution, so rows that share a related entity share one object), async, and use LIKE for text matching.
+    /// Serves the grid from an EF Core query. Each call gets its own DbContext from <see cref="IDbContextFactory{TContext}"/>,
+    /// disposed when the call ends, because a grid runs several queries at once (blocks, counts, value lists) and one
+    /// DbContext cannot. Register the factory with <c>AddDbContextFactory</c> or <c>AddPooledDbContextFactory</c>; the
+    /// grid fails at startup without it. Queries are no-tracking (with identity resolution, so rows that share a
+    /// related entity share one object), async, and use LIKE for text matching.
     /// </summary>
     /// <param name="query">The base query, e.g. <c>db =&gt; db.Trades</c>.</param>
     public static GridBuilder<T> FromDbContext<T, TDb>(this GridBuilder<T> grid, Func<TDb, IQueryable<T>> query, Action<QueryableGridOptions<T>>? configure = null)
@@ -26,15 +27,21 @@ public static class EfCoreGridBuilderExtensions
         where T : class where TDb : DbContext =>
         grid.FromQueryable(ctx =>
         {
-            var factory = ctx.Services.GetService<IDbContextFactory<TDb>>();
-            if (factory is null)
-                return new QuerySource<T>(query(ctx.Services.GetRequiredService<TDb>(), ctx).AsNoTrackingWithIdentityResolution());
-            var db = factory.CreateDbContext();
+            var db = ctx.Services.GetRequiredService<IDbContextFactory<TDb>>().CreateDbContext();
             return new QuerySource<T>(query(db, ctx).AsNoTrackingWithIdentityResolution(), db);
         }, options =>
         {
             options.UseEntityFrameworkCore();
             configure?.Invoke(options);
+        }, check: (columns, services) =>
+        {
+            if (services.GetService<IServiceProviderIsService>()?.IsService(typeof(IDbContextFactory<TDb>)) == false)
+                throw new InvalidOperationException(
+                    $"Grid '{grid.Id}' reads from {typeof(TDb).Name}, which has no IDbContextFactory<{typeof(TDb).Name}>. " +
+                    $"Register one with services.AddDbContextFactory<{typeof(TDb).Name}>(...) or AddPooledDbContextFactory: " +
+                    "a grid runs several queries at once, which one DbContext cannot.");
+            if (QueryableGridDataSource<T>.WhyNotProjectable(columns) is { } reason)
+                throw new InvalidOperationException($"Grid '{grid.Id}': {reason}. Otherwise EF would not load it and the column would show blanks.");
         });
 
     /// <summary>Async EF Core execution and LIKE-based case-insensitive matching for a queryable grid.</summary>

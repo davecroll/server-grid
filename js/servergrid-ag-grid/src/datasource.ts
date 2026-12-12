@@ -33,15 +33,23 @@ export interface ServerGridDatasource extends IServerSideDatasource {
   readonly destroyed: boolean;
 }
 
+/** What makes two requests part of the same view: everything but the block range and the group path. */
+function viewKey(query: GridQuery): string {
+  const { filter, sort, quickSearch, groupBy, aggregates } = query;
+  return JSON.stringify([filter ?? null, sort ?? [], quickSearch ?? null, groupBy ?? [], aggregates ?? []]);
+}
+
 /**
  * An AG Grid `IServerSideDatasource` that speaks the ServerGrid protocol. AG Grid gives the datasource no
- * per-request cancellation hook, so in-flight requests are aborted when the datasource is destroyed (or the grid
- * is), and results arriving after that are dropped.
+ * per-request cancellation hook, so the datasource cancels for it: when a request for a new view arrives (the user
+ * changed a filter, the sort or the search), requests still running for the old view are aborted and their results
+ * dropped, so a slow old response never overwrites the new view's rows, count or error. Everything in flight is
+ * aborted when the datasource is destroyed (or the grid is).
  */
 export function createServerSideDatasource(options: ServerSideDatasourceOptions): ServerGridDatasource {
   const { client, gridId, schema } = options;
   const capabilities = capabilitiesOf(schema);
-  const inFlight = new Set<AbortController>();
+  const inFlight = new Map<AbortController, string>();
   let destroyed = false;
 
   const getRows = (params: IServerSideGetRowsParams) => {
@@ -50,14 +58,26 @@ export function createServerSideDatasource(options: ServerSideDatasourceOptions)
     let query = toGridQuery(params.request, { quickSearch });
     if (options.transformQuery) query = options.transformQuery(query);
 
+    const key = viewKey(query);
+    for (const [other, otherKey] of inFlight) {
+      if (otherKey !== key) {
+        other.abort();
+        inFlight.delete(other);
+      }
+    }
     const controller = new AbortController();
-    inFlight.add(controller);
-    const isStale = () => destroyed || controller.signal.aborted || params.api?.isDestroyed?.() === true;
+    inFlight.set(controller, key);
+    const gone = () => destroyed || params.api?.isDestroyed?.() === true;
 
     client
       .getRows(gridId, query, controller.signal)
       .then((result) => {
-        if (isStale()) return;
+        if (gone()) return;
+        if (controller.signal.aborted) {
+          // An old view: AG Grid frees a request slot only on success or fail, so settle it, without reporting.
+          params.fail();
+          return;
+        }
         const groupBy = query.groupBy ?? [];
         const groupKeys = query.groupKeys ?? [];
         const isGroupLevel = groupKeys.length < groupBy.length;
@@ -74,9 +94,9 @@ export function createServerSideDatasource(options: ServerSideDatasourceOptions)
         options.onRowsLoaded?.({ query, result, rowCount, isRoot: groupKeys.length === 0 });
       })
       .catch((error: unknown) => {
-        if (isStale()) return;
+        if (gone()) return;
         params.fail();
-        options.onError?.(error, query);
+        if (!controller.signal.aborted) options.onError?.(error, query);
       })
       .finally(() => inFlight.delete(controller));
   };
@@ -85,7 +105,7 @@ export function createServerSideDatasource(options: ServerSideDatasourceOptions)
     getRows,
     destroy() {
       destroyed = true;
-      for (const controller of inFlight) controller.abort();
+      for (const controller of inFlight.keys()) controller.abort();
       inFlight.clear();
     },
     get destroyed() {

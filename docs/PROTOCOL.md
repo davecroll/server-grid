@@ -14,7 +14,8 @@ Base path in the sample: `/api/grids`.
 | POST | `/api/grids/{gridId}/values` | `GridValuesQuery` | `GridValuesResult` |
 
 Errors: `400` with `application/problem+json` (`{ "title", "detail", "status" }`) for invalid queries (unknown
-column, operator not allowed, bad value, limits); `404` unknown grid; `401/403` per the grid's policy.
+column, operator not allowed, bad value, limits) and malformed JSON (including `null` where a value is required);
+`415` for a body that is not JSON; `404` unknown grid; `401/403` per the grid's policy.
 
 ## GridSchema (`GridSchema`, `GridColumn`, `GridCapabilities`)
 
@@ -84,7 +85,8 @@ sent as strings; the server converts them to the column type. For `dateTime` col
 }
 ```
 
-* `endRow` is exclusive. The server caps a block at 1000 rows.
+* `endRow` is exclusive. A block holds at most 1000 rows; a larger one is rejected (400) rather than cut short,
+  because a short block reads as the last one.
 * **Quick search.** By default `quickSearch` finds rows where any quick-searchable column (`quickSearch: true` in the
   schema) contains the text, case-insensitive. A grid may define its own search instead (the sample finds trader
   names by trigram similarity); then no column is marked. `capabilities.quickSearch` says whether to offer the box.
