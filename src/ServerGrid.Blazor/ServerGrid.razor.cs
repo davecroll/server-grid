@@ -432,6 +432,13 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         // Bias the window towards the direction of travel.
         var above = _scrollDirection < 0 ? OverscanCount : OverscanBehind;
         var below = _scrollDirection < 0 ? OverscanBehind : OverscanCount;
+        var spare = definition.Limits.MaxBlockSize - VisibleRowCount;
+        if (above + below > spare) // a tall viewport or a low limit: keep the visible rows, shorten the runway
+        {
+            spare = Math.Max(0, spare);
+            above = Math.Min(above, spare / 2);
+            below = spare - above;
+        }
         var start = Math.Max(0, _anchorIndex - above);
         var count = above + VisibleRowCount + below;
 

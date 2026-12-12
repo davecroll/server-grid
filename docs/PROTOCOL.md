@@ -17,7 +17,7 @@ Errors: `400` with `application/problem+json` (`{ "title", "detail", "status" }`
 column, operator not allowed, bad value, limits) and malformed JSON (including `null` where a value is required);
 `415` for a body that is not JSON; `404` unknown grid; `401/403` per the grid's policy.
 
-## GridSchema (`GridSchema`, `GridColumn`, `GridCapabilities`)
+## GridSchema (`GridSchema`, `GridColumn`, `GridCapabilities`, `GridLimits`)
 
 ```json
 {
@@ -25,6 +25,10 @@ column, operator not allowed, bad value, limits) and malformed JSON (including `
   "title": "Trades",
   "rowKey": "id",
   "capabilities": { "grouping": true, "aggregation": true, "valueLists": true, "quickSearch": true },
+  "limits": {
+    "maxBlockSize": 1000, "maxValues": 5000, "maxGroupDepth": 6,
+    "maxFilterNodes": 200, "maxSetValues": 10000, "maxQuickSearchLength": 200
+  },
   "columns": [
     {
       "key": "notional", "header": "Notional", "dataType": "number", "nullable": false,
@@ -85,8 +89,9 @@ sent as strings; the server converts them to the column type. For `dateTime` col
 }
 ```
 
-* `endRow` is exclusive. A block holds at most 1000 rows; a larger one is rejected (400) rather than cut short,
-  because a short block reads as the last one.
+* `endRow` is exclusive. A block holds at most `limits.maxBlockSize` rows (default 1000, set per grid); a larger one
+  is rejected (400) rather than cut short, because a short block reads as the last one. Both front ends size their
+  blocks from the schema.
 * **Quick search.** By default `quickSearch` finds rows where any quick-searchable column (`quickSearch: true` in the
   schema) contains the text, case-insensitive. A grid may define its own search instead (the sample finds trader
   names by trigram similarity); then no column is marked. `capabilities.quickSearch` says whether to offer the box.

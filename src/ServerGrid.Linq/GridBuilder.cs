@@ -221,6 +221,7 @@ public sealed class GridBuilder<T>
     /// </remarks>
     public GridBuilder<T> PartitionBy(Func<ClaimsPrincipal, IServiceProvider, string> partition) { _partitionBy = partition; return this; }
 
+    /// <summary>Request limits for this grid. Published in the schema, so the front ends size their requests to fit.</summary>
     public GridBuilder<T> Limits(GridLimits limits) { _limits = limits; return this; }
 
     // ---- build -------------------------------------------------------------------------------------
@@ -260,6 +261,7 @@ public sealed class GridBuilder<T>
                 QuickSearch = c.Schema.QuickSearch && columnSearch,
             }).ToList(),
             Capabilities = capabilities,
+            Limits = _limits,
         };
         foreach (var column in linqColumns) column.Schema = schema.GetColumn(column.Key);
 
@@ -272,7 +274,6 @@ public sealed class GridBuilder<T>
             RowType = typeof(T),
             PartitionBy = _partitionBy,
             AuthorizationPolicy = _policy,
-            Limits = _limits,
             CreateMemoryCache = cacheable ? options => InMemoryGridDataSource<T>.Over(source, map, options, sourceCache) : null,
         };
     }

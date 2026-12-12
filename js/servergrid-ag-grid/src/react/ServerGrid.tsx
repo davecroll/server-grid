@@ -1,8 +1,7 @@
 'use client';
 
-import type { GridOptions, GridReadyEvent, FilterChangedEvent } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
-import { useMemo, type CSSProperties, type ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { isServerGridError } from '../client';
 import { capabilitiesOf } from '../protocol';
 import { useServerGrid, type UseServerGridOptions, type UseServerGridResult } from './useServerGrid';
@@ -16,8 +15,6 @@ export interface ServerGridProps extends UseServerGridOptions {
   toolbar?: boolean;
   /** Extra toolbar content rendered at the right end, e.g. links or buttons. */
   toolbarContent?: ReactNode | ((grid: UseServerGridResult) => ReactNode);
-  /** AG Grid options merged last (event handlers `onGridReady`/`onFilterChanged` are chained, not replaced). */
-  gridOptions?: GridOptions;
   className?: string;
   style?: CSSProperties;
 }
@@ -70,25 +67,9 @@ const countFormat = new Intl.NumberFormat('en-US');
 
 /** A ready-made AG Grid (Server-Side Row Model) over a ServerGrid API endpoint, with a small toolbar. */
 export function ServerGrid(props: ServerGridProps) {
-  const { title, height = 600, toolbar = true, toolbarContent, gridOptions, className, style, ...hookOptions } = props;
+  const { title, height = 600, toolbar = true, toolbarContent, className, style, ...hookOptions } = props;
   const grid = useServerGrid(hookOptions);
   const { schema, error, loading, gridProps, quickSearch, setQuickSearch, rowCount, filterActive, clearFilters } = grid;
-
-  const mergedProps = useMemo(() => {
-    if (!gridOptions) return gridProps;
-    return {
-      ...gridProps,
-      ...gridOptions,
-      onGridReady: (event: GridReadyEvent) => {
-        gridProps.onGridReady?.(event);
-        gridOptions.onGridReady?.(event);
-      },
-      onFilterChanged: (event: FilterChangedEvent) => {
-        gridProps.onFilterChanged?.(event);
-        gridOptions.onFilterChanged?.(event);
-      },
-    };
-  }, [gridProps, gridOptions]);
 
   const quickSearchEnabled = schema ? capabilitiesOf(schema).quickSearch : false;
   const schemaFailed = !schema && !loading;
@@ -138,7 +119,7 @@ export function ServerGrid(props: ServerGridProps) {
       )}
       {schema ? (
         <div className="sg-grid" style={styles.gridWrap}>
-          <AgGridReact {...mergedProps} />
+          <AgGridReact {...gridProps} />
         </div>
       ) : (
         <div className="sg-message" style={styles.message}>

@@ -18,6 +18,12 @@ public sealed record GridSchema
     /// </summary>
     public GridCapabilities Capabilities { get; init; } = GridCapabilities.All;
 
+    /// <summary>
+    /// The most a request may ask for. Published so front ends size their requests to fit (block size, value-list
+    /// length); the normaliser enforces them before a source is called.
+    /// </summary>
+    public GridLimits Limits { get; init; } = GridLimits.Default;
+
     public GridColumnSchema? FindColumn(string key) => Columns.FirstOrDefault(c => c.Key == key);
 
     public GridColumnSchema GetColumn(string key) =>
@@ -84,4 +90,20 @@ public sealed record GridCapabilities
     public bool Aggregation { get; init; } = true;
     public bool ValueLists { get; init; } = true;
     public bool QuickSearch { get; init; } = true;
+}
+
+/// <summary>
+/// Request-size guardrails, enforced on every query before it reaches a data source. A block larger than
+/// <see cref="MaxBlockSize"/> is rejected; a value list longer than <see cref="MaxValues"/> is cut short.
+/// </summary>
+public sealed record GridLimits
+{
+    public static GridLimits Default { get; } = new();
+
+    public int MaxBlockSize { get; init; } = 1000;
+    public int MaxValues { get; init; } = 5000;
+    public int MaxGroupDepth { get; init; } = 6;
+    public int MaxFilterNodes { get; init; } = 200;
+    public int MaxSetValues { get; init; } = 10_000;
+    public int MaxQuickSearchLength { get; init; } = 200;
 }

@@ -188,7 +188,11 @@ export default function TradesPage() {
 
 The component fetches the schema and rows from `/api/grids`, so proxy that path to the API (the sample uses a Next.js
 rewrite). The package ships TypeScript source for now, so list it in `transpilePackages` in `next.config`. Columns
-can be customised per key, e.g. `columnOverrides={{ side: { cellRenderer: SideBadge } }}`.
+can be customised per key, e.g. `columnOverrides={{ side: { cellRenderer: SideBadge } }}`. Other AG Grid options go in
+`gridOptions` (a stable reference): event handlers there run after the component's own, `defaultColDef` is merged,
+and `cacheBlockSize` is capped at the grid's limit. With the `useServerGrid` hook, spread its `gridProps` alone,
+`<AgGridReact {...gridProps} />`, and pass options through `gridOptions` too: a prop after the spread replaces the
+hook's. `onError(error, context)` reports failures, with `context.kind` of `'schema'`, `'rows'` or `'values'`.
 
 Link columns use `LinkCellRenderer` (a plain anchor with the `sg-link` class); override `cellRenderer` to use your
 router's link component instead.

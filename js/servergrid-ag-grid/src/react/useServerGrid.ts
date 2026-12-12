@@ -1,24 +1,20 @@
 'use client';
 
-import type {
-  ColDef,
-  FilterChangedEvent,
-  GridApi,
-  GridOptions,
-  GridReadyEvent,
-  SideBarDef,
-  Theme,
-} from 'ag-grid-community';
+import type { ColDef, FilterChangedEvent, GridApi, GridOptions, GridReadyEvent, SideBarDef } from 'ag-grid-community';
 import { themeQuartz } from 'ag-grid-community';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createServerGridClient, type ServerGridClient, type ServerGridClientOptions } from '../client';
 import { toColumnDefs } from '../columns';
 import { createServerSideDatasource } from '../datasource';
-import { capabilitiesOf, type GridQuery, type GridSchema } from '../protocol';
+import { capabilitiesOf, limitsOf, type GridQuery, type GridSchema } from '../protocol';
 import { createGetRowId, getGroupChildCount } from '../rows';
+import { mergeGridOptions, type ServerGridOptions } from './mergeGridOptions';
 
-/** The most rows the server returns in one block (`GridLimits.MaxBlockSize`). */
-const MAX_BLOCK_SIZE = 1000;
+/** What failed: the schema, a block of rows (with its query) or a set filter's value list (with its column). */
+export type ServerGridErrorContext =
+  | { kind: 'schema'; gridId: string }
+  | { kind: 'rows'; gridId: string; query: GridQuery }
+  | { kind: 'values'; gridId: string; column: string };
 
 export interface UseServerGridOptions {
   gridId: string;
@@ -32,21 +28,23 @@ export interface UseServerGridOptions {
   headers?: ServerGridClientOptions['headers'];
   /** Quick-search debounce. Default 300 ms. */
   quickSearchDebounceMs?: number;
-  /** AG Grid theme. Default `themeQuartz`. */
-  theme?: Theme | 'legacy';
-  /** Rows per request (AG Grid's cache block size). Default 100; at most 1000, the server's limit. */
-  cacheBlockSize?: number;
-  /** Blocks kept per cache before purging. Default 20. */
-  maxBlocksInCache?: number;
   /**
-   * Called when the schema, a block of rows or a set filter's value list fails to load. `query` is set for row
-   * blocks, `column` for value lists.
+   * AG Grid options (theme, `cacheBlockSize`, `onCellClicked`, ...), laid over the hook's own. Event handlers run after
+   * the hook's instead of replacing them, `defaultColDef` and `autoGroupColumnDef` are merged, and `cacheBlockSize`
+   * (default 100) is capped at the grid's `limits.maxBlockSize`. The options that tie the grid to the server (row
+   * model, datasource, column definitions, row ids) cannot be set; customise columns with `columnOverrides`. Pass a
+   * stable reference (module constant or useMemo).
    */
-  onError?: (error: unknown, context?: { query?: GridQuery; column?: string }) => void;
+  gridOptions?: ServerGridOptions;
+  /** Called when the schema, a block of rows or a set filter's value list fails to load. */
+  onError?: (error: unknown, context: ServerGridErrorContext) => void;
 }
 
-/** The props `useServerGrid` builds for `<AgGridReact {...gridProps} />`. */
-export type ServerGridAgGridProps = GridOptions & { theme: Theme | 'legacy' };
+/**
+ * The props `useServerGrid` builds. Spread them alone, `<AgGridReact {...gridProps} />`: a prop added after the
+ * spread replaces the hook's (an `onGridReady` there breaks search and refresh). Put AG Grid options in `gridOptions`.
+ */
+export type ServerGridAgGridProps = GridOptions;
 
 export interface UseServerGridResult {
   schema: GridSchema | null;
@@ -79,9 +77,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
     initialSchema,
     columnOverrides,
     quickSearchDebounceMs = 300,
-    theme = themeQuartz,
-    cacheBlockSize = 100,
-    maxBlocksInCache = 20,
+    gridOptions,
   } = options;
 
   // Latest callbacks/headers without recreating the client or datasource.
@@ -122,7 +118,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       (error: unknown) => {
         if (controller.signal.aborted) return;
         setSchemaState({ gridId, schema: null, error });
-        latest.current.onError?.(error, {});
+        latest.current.onError?.(error, { kind: 'schema', gridId });
       },
     );
     return () => controller.abort();
@@ -174,7 +170,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       },
       onError: (error, query) => {
         setRowsError(error);
-        latest.current.onError?.(error, { query });
+        latest.current.onError?.(error, { kind: 'rows', gridId, query });
       },
     });
   }, [client, gridId, schema, getQuickSearch]);
@@ -187,7 +183,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
             gridId,
             getQuickSearch,
             overrides: columnOverrides,
-            onValuesError: (error, column) => latest.current.onError?.(error, { column }),
+            onValuesError: (error, column) => latest.current.onError?.(error, { kind: 'values', gridId, column }),
           })
         : [],
     [schema, client, gridId, getQuickSearch, columnOverrides],
@@ -230,29 +226,36 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
 
   const getRowId = useMemo(() => (schema ? createGetRowId(schema) : undefined), [schema]);
 
+  const maxBlockSize = schema ? limitsOf(schema).maxBlockSize : Number.MAX_SAFE_INTEGER;
+
   const gridProps = useMemo<ServerGridAgGridProps>(
-    () => ({
-      theme,
-      rowModelType: 'serverSide',
-      serverSideDatasource: datasource,
-      columnDefs,
-      defaultColDef: DEFAULT_COL_DEF,
-      autoGroupColumnDef: { headerName: 'Group', minWidth: 220 },
-      getRowId,
-      getChildCount: (data: unknown) => getGroupChildCount(data) ?? 0,
-      cacheBlockSize: Math.min(cacheBlockSize, MAX_BLOCK_SIZE),
-      maxBlocksInCache,
-      blockLoadDebounceMillis: 50,
-      purgeClosedRowNodes: true,
-      serverSideSortAllLevels: true,
-      rowGroupPanelShow: groupingEnabled ? 'always' : 'never',
-      suppressAggFuncInHeader: false,
-      sideBar,
-      enableFilterHandlers: true,
-      onGridReady,
-      onFilterChanged,
-    }),
-    [theme, datasource, columnDefs, getRowId, cacheBlockSize, maxBlocksInCache, groupingEnabled, sideBar, onGridReady, onFilterChanged],
+    () =>
+      mergeGridOptions(
+        {
+          theme: themeQuartz,
+          rowModelType: 'serverSide',
+          serverSideDatasource: datasource,
+          columnDefs,
+          defaultColDef: DEFAULT_COL_DEF,
+          autoGroupColumnDef: { headerName: 'Group', minWidth: 220 },
+          getRowId,
+          getChildCount: (data: unknown) => getGroupChildCount(data) ?? 0,
+          cacheBlockSize: 100,
+          maxBlocksInCache: 20,
+          blockLoadDebounceMillis: 50,
+          purgeClosedRowNodes: true,
+          serverSideSortAllLevels: true,
+          rowGroupPanelShow: groupingEnabled ? 'always' : 'never',
+          suppressAggFuncInHeader: false,
+          sideBar,
+          enableFilterHandlers: true,
+          onGridReady,
+          onFilterChanged,
+        },
+        gridOptions,
+        { maxBlockSize },
+      ),
+    [datasource, columnDefs, getRowId, groupingEnabled, sideBar, onGridReady, onFilterChanged, gridOptions, maxBlockSize],
   );
 
   const refresh = useCallback(() => {

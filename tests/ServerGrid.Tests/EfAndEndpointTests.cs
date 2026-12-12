@@ -140,7 +140,7 @@ public class EndpointTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddGrid("trades", _ => TestGrids.Build("trades", b => b.FromItems(TestGrids.Trades)));
+        builder.Services.AddGrid("trades", _ => TestGrids.Build("trades", b => b.FromItems(TestGrids.Trades).Limits(new GridLimits { MaxBlockSize = 250 })));
         await using var app = builder.Build();
         app.MapServerGrids("/api/grids");
         await app.StartAsync();
@@ -151,6 +151,7 @@ public class EndpointTests
 
         var schema = await http.GetFromJsonAsync<JsonObject>("/api/grids/trades/schema");
         Assert.Equal("id", schema!["rowKey"]!.GetValue<string>());
+        Assert.Equal(250, schema["limits"]!["maxBlockSize"]!.GetValue<int>()); // front ends size their blocks from this
         var columns = schema["columns"]!.AsArray();
         var side = columns.First(c => c!["key"]!.GetValue<string>() == "side")!;
         Assert.Equal("enum", side["dataType"]!.GetValue<string>());

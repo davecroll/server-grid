@@ -102,7 +102,6 @@ classDiagram
     GridDefinition --> GridSchema
     GridDefinition --> IGridDataSource
     GridDefinition --> IGridRowAccessor
-    GridDefinition --> GridLimits
     GridDefinition ..> GridQueryNormalizer : validates every query
 
     class GridContext {
@@ -117,9 +116,10 @@ classDiagram
     class GridSchema {
         +string Id
         +string? Title
-        +string? RowKey
+        +string RowKey
         +IReadOnlyList~GridColumnSchema~ Columns
         +GridCapabilities Capabilities
+        +GridLimits Limits
         +GetColumn(string key) GridColumnSchema
     }
     class GridColumnSchema {
@@ -146,6 +146,7 @@ classDiagram
     }
     GridSchema *-- "*" GridColumnSchema
     GridSchema --> GridCapabilities
+    GridSchema --> GridLimits
 
     class GridQueryNormalizer {
         <<static>>

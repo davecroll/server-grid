@@ -1,7 +1,7 @@
 import type { IServerSideDatasource, IServerSideGetRowsParams } from 'ag-grid-community';
 import type { ServerGridClient } from './client';
 import { toGridQuery } from './mapping';
-import { capabilitiesOf, type GridQuery, type GridRowsResult, type GridSchema } from './protocol';
+import { capabilitiesOf, limitsOf, type GridQuery, type GridRowsResult, type GridSchema } from './protocol';
 import { toGroupRowData } from './rows';
 
 export interface RowsLoadedEvent {
@@ -49,13 +49,14 @@ function viewKey(query: GridQuery): string {
 export function createServerSideDatasource(options: ServerSideDatasourceOptions): ServerGridDatasource {
   const { client, gridId, schema } = options;
   const capabilities = capabilitiesOf(schema);
+  const { maxBlockSize } = limitsOf(schema);
   const inFlight = new Map<AbortController, string>();
   let destroyed = false;
 
   const getRows = (params: IServerSideGetRowsParams) => {
     if (destroyed) return;
     const quickSearch = capabilities.quickSearch ? options.getQuickSearch?.() : undefined;
-    let query = toGridQuery(params.request, { quickSearch });
+    let query = toGridQuery(params.request, { quickSearch, maxBlockSize });
     if (options.transformQuery) query = options.transformQuery(query);
 
     const key = viewKey(query);

@@ -2,19 +2,6 @@ using System.Security.Claims;
 
 namespace ServerGrid;
 
-/// <summary>Request-size guardrails applied to every query before it reaches a data source.</summary>
-public sealed record GridLimits
-{
-    public static GridLimits Default { get; } = new();
-
-    public int MaxBlockSize { get; init; } = 1000;
-    public int MaxValues { get; init; } = 5000;
-    public int MaxGroupDepth { get; init; } = 6;
-    public int MaxFilterNodes { get; init; } = 200;
-    public int MaxSetValues { get; init; } = 10_000;
-    public int MaxQuickSearchLength { get; init; } = 200;
-}
-
 /// <summary>
 /// A registered grid: its schema, data source and policies. Both the HTTP endpoints and the Blazor component go
 /// through <see cref="GetRowsAsync"/>/<see cref="GetValuesAsync"/>, which validate and normalise queries first.
@@ -37,7 +24,8 @@ public sealed class GridDefinition
     /// <summary>Authorization policy name, or "" for "any authenticated user". Null means anonymous access.</summary>
     public string? AuthorizationPolicy { get; init; }
 
-    public GridLimits Limits { get; init; } = GridLimits.Default;
+    /// <summary>The grid's request limits (<see cref="GridSchema.Limits"/>).</summary>
+    public GridLimits Limits => Schema.Limits;
 
     /// <summary>
     /// The grid's caches, for <see cref="IGridRegistry.Invalidate"/>: the source's own (cached counts, in-memory rows)
@@ -69,7 +57,6 @@ public sealed class GridDefinition
             RowType = RowType,
             PartitionBy = PartitionBy,
             AuthorizationPolicy = AuthorizationPolicy,
-            Limits = Limits,
         };
     }
 

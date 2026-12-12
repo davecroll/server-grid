@@ -1,6 +1,6 @@
 import type { IServerSideGetRowsParams } from 'ag-grid-community';
 import { describe, expect, it, vi } from 'vitest';
-import { createGetRowId, createServerSideDatasource, getGroupChildCount, getRowId, type GridQuery, type GridRowsResult, type ServerSideRowsRequest } from '../src';
+import { createGetRowId, createServerSideDatasource, DEFAULT_LIMITS, getGroupChildCount, getRowId, type GridQuery, type GridRowsResult, type ServerSideRowsRequest } from '../src';
 import { flush, mockClient } from './helpers';
 import { tradesSchema } from './tradesSchema';
 
@@ -38,6 +38,15 @@ describe('createServerSideDatasource', () => {
     ds.getRows(params({}));
     await flush();
     expect((getRows.mock.calls[0] as unknown[])[1]).not.toHaveProperty('quickSearch');
+  });
+
+  it("asks for the grid's largest block when AG Grid asks for all rows", async () => {
+    const getRows = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const schema = { ...tradesSchema, limits: { ...DEFAULT_LIMITS, maxBlockSize: 250 } };
+    const ds = createServerSideDatasource({ client: mockClient({ getRows }), gridId: 'trades', schema });
+    ds.getRows(params({ startRow: undefined, endRow: undefined }));
+    await flush();
+    expect((getRows.mock.calls[0] as unknown[])[1]).toStrictEqual({ startRow: 0, endRow: 250 });
   });
 
   it('converts group rows into AG Grid data objects', async () => {

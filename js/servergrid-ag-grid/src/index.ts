@@ -9,7 +9,6 @@ export {
 } from './client';
 export {
   AUTO_GROUP_COLUMN_ID,
-  MAX_BLOCK_SIZE,
   toColumnFilter,
   toDateOperand,
   toGridFilter,

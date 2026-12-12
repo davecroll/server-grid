@@ -11,7 +11,7 @@ public static class GridQueryNormalizer
         var start = Math.Max(0, query.StartRow);
         var end = Math.Max(start, query.EndRow);
         if (end - start > limits.MaxBlockSize)
-            throw new GridQueryException($"A block may hold at most {limits.MaxBlockSize} rows; this request asked for {end - start}. Request smaller blocks (AG Grid: cacheBlockSize).");
+            throw new GridQueryException($"A block may hold at most {limits.MaxBlockSize} rows; this request asked for {end - start}. The schema publishes the limit as limits.maxBlockSize.");
 
         var sorts = new List<GridSort>();
         foreach (var sort in query.Sort)

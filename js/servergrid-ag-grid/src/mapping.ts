@@ -2,6 +2,7 @@ import type { ColumnVO, IServerSideGetRowsRequest, SortModelItem } from 'ag-grid
 import {
   allOf,
   anyOf,
+  DEFAULT_LIMITS,
   GRID_AGG_FUNCS,
   type FilterOperator,
   type GridAggFunc,
@@ -15,14 +16,13 @@ import {
 /** Column id AG Grid gives the auto group column (`groupDisplayType: 'singleColumn'`); multi-column mode appends `-<colId>`. */
 export const AUTO_GROUP_COLUMN_ID = 'ag-Grid-AutoColumn';
 
-/** Largest block the server returns; used when AG Grid asks for "all rows" (startRow/endRow undefined). */
-export const MAX_BLOCK_SIZE = 1000;
-
 export interface ToGridQueryOptions {
   /** Free-text quick search; blank values are omitted. */
   quickSearch?: string | null;
   /** Optional projection hint passed through as `select`. */
   select?: string[];
+  /** Rows asked for when AG Grid asks for "all rows" (no endRow): the grid's `limits.maxBlockSize`. Default 1000. */
+  maxBlockSize?: number;
 }
 
 /** The subset of `IServerSideGetRowsRequest` the mapping reads (pivot fields are ignored). */
@@ -37,7 +37,7 @@ export type ServerSideRowsRequest = Pick<
  */
 export function toGridQuery(request: ServerSideRowsRequest, options: ToGridQueryOptions = {}): GridQuery {
   const startRow = request.startRow ?? 0;
-  const endRow = request.endRow ?? startRow + MAX_BLOCK_SIZE;
+  const endRow = request.endRow ?? startRow + (options.maxBlockSize ?? DEFAULT_LIMITS.maxBlockSize);
   const groupCols = request.rowGroupCols ?? [];
   const groupBy = groupCols.map(columnKeyOf);
   const groupKeys = (request.groupKeys ?? []).map(toGroupKey);

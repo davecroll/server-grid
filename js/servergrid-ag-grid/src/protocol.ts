@@ -73,6 +73,18 @@ export interface GridSchema {
   rowKey: string;
   columns: GridColumn[];
   capabilities?: GridCapabilities;
+  /** The most a request may ask for. Use `limitsOf(schema)` for the values with defaults filled in. */
+  limits?: GridLimits;
+}
+
+/** A grid's request limits (`GridLimits` on the server). A larger block is rejected; a longer value list is cut short. */
+export interface GridLimits {
+  maxBlockSize: number;
+  maxValues: number;
+  maxGroupDepth: number;
+  maxFilterNodes: number;
+  maxSetValues: number;
+  maxQuickSearchLength: number;
 }
 
 export interface GridSort {
@@ -163,6 +175,21 @@ export const DEFAULT_CAPABILITIES: GridCapabilities = {
   valueLists: true,
   quickSearch: true,
 };
+
+/** The server's default limits. */
+export const DEFAULT_LIMITS: GridLimits = {
+  maxBlockSize: 1000,
+  maxValues: 5000,
+  maxGroupDepth: 6,
+  maxFilterNodes: 200,
+  maxSetValues: 10_000,
+  maxQuickSearchLength: 200,
+};
+
+/** The schema's limits with the server defaults filled in. */
+export function limitsOf(schema: GridSchema): GridLimits {
+  return { ...DEFAULT_LIMITS, ...(schema.limits ?? {}) };
+}
 
 /** The schema's capabilities with protocol defaults (all true) filled in. */
 export function capabilitiesOf(schema: GridSchema): GridCapabilities {
