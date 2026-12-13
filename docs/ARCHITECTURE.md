@@ -537,8 +537,13 @@ classDiagram
     direction LR
     class SqlGridBuilderExtensions {
         <<static>>
-        +FromSql~T~(GridBuilder~T~, DbDataSource, string sql, Func~DbDataReader,T~ read, Action~SqlGridOptions~)
-        +FromSql~T~(GridBuilder~T~, Func~GridContext, DbConnection~ open, string sql, read, configure)
+        +FromSql~T~(GridBuilder~T~, DbDataSource, string sql, Action~SqlGridOptions~)
+        +FromSql~T~(GridBuilder~T~, DbDataSource, string sql, Func~DbDataReader,T~? read, Action~SqlGridOptions~)
+        +FromSql~T~(GridBuilder~T~, Func~GridContext, DbConnection~ open, string sql, read?, configure)
+    }
+    class SqlRowMapper {
+        <<internal>>
+        +Create~T~(GridColumnMap~T~, gridId)$ Func~DbDataReader,T~
     }
     class SqlGridDataSource~T~ {
         -string sql
@@ -561,14 +566,17 @@ classDiagram
     class IGridDataSource { <<interface>> }
     IGridDataSource <|.. SqlGridDataSource~T~
     SqlGridBuilderExtensions ..> SqlGridDataSource~T~
+    SqlGridBuilderExtensions ..> SqlRowMapper : when read is null
     SqlGridDataSource~T~ --> SqlGridOptions
     SqlGridOptions --> SqlDialect
     SqlGridDataSource~T~ ..> GridColumnMap~T~ : column keys, row key
     class GridColumnMap~T~
 ```
 
-Your query returns one column per grid column, named by its key. Every request wraps it as a subquery, and all values
-are parameters:
+Your query returns one column per grid column, named by its key. Without a `read` function, rows are built from the
+column selectors when the grid is built: each value goes to the member path its selector reads, intermediate objects
+are created, and positional records are bound through their constructor. A computed column or read-only member fails
+at startup. Every request wraps the query as a subquery, and all values are parameters:
 
 ```sql
 SELECT g.* FROM (your query) AS g

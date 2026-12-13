@@ -175,7 +175,14 @@ public class SqlSourceTests
             command.CommandText = TradesSqlGrid.Query;
             await using var reader = await command.ExecuteReaderAsync(ct);
             var rows = new List<Trade>();
-            while (await reader.ReadAsync(ct)) rows.Add(TradesSqlGrid.Read(reader));
+            while (await reader.ReadAsync(ct))
+                rows.Add(new Trade
+                {
+                    Id = reader.GetInt32(reader.GetOrdinal("id")),
+                    Desk = reader.GetString(reader.GetOrdinal("desk")),
+                    Region = reader.GetString(reader.GetOrdinal("region")),
+                    Trader = new Trader { Name = reader.GetString(reader.GetOrdinal("trader")) },
+                });
             return rows;
         }));
 

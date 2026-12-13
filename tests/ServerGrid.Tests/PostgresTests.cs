@@ -151,6 +151,20 @@ public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDa
     }
 
     [PostgresFact]
+    public async Task Raw_sql_rows_built_from_the_columns_match_ef_core()
+    {
+        var (ef, sql) = (database.Grids(cached: false)[0], database.Grids(cached: false)[1]);
+        var query = new GridQuery { Sort = [new GridSort("id")], EndRow = 500 };
+        var efRows = (await ef.Rows(query)).Rows!;
+        var sqlRows = (await sql.Rows(query)).Rows!;
+
+        Assert.Equal(efRows.Count, sqlRows.Count);
+        foreach (var (expected, actual) in efRows.Zip(sqlRows))
+            foreach (var column in sql.Schema.Columns)
+                Assert.Equal(ef.RowAccessor.GetValue(expected, column.Key), sql.RowAccessor.GetValue(actual, column.Key));
+    }
+
+    [PostgresFact]
     public async Task Traders_adapter_translates_filters_sort_and_paging_into_service_criteria()
     {
         var grid = database.TradersGrid();

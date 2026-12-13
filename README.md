@@ -130,7 +130,8 @@ app.MapOpenApi();                                       // + app.MapScalarApiRef
 
 The same grid without an ORM, in raw SQL (`ServerGrid.Sql`, any ADO.NET provider). The query returns one column per
 grid column, named by its key; the grid wraps it as a subquery and adds `WHERE`, `ORDER BY`, `LIMIT/OFFSET` and
-`GROUP BY`, with every value sent as a parameter:
+`GROUP BY`, with every value sent as a parameter. Each result row becomes a `Trade` by writing every column's value to
+the member its selector reads (the `trader` column sets `Trade.Trader.Name`):
 
 ```csharp
 public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration<Trade>
@@ -143,7 +144,6 @@ public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration
             SELECT t.id, t.trade_date AS "tradeDate", tr.id AS "traderId", tr.name AS trader, t.desk, t.notional, ...
             FROM trades t JOIN traders tr ON tr.id = t.trader_id ...
             """,
-            read: r => new Trade { Id = r.GetInt32("id"), ... },
             options => options.QuickSearch(
                 match: "{trader} % @search OR {trader} %> @search",
                 rank: "GREATEST(similarity({trader}, @search), word_similarity(@search, {trader}))"));
@@ -169,6 +169,10 @@ the source.
 
 What you search decides speed: an OR across many columns of joined tables is evaluated on every row, while a
 condition on one indexed column (a trigram index, a `tsvector`) can use the index.
+
+Positional records are created through their constructor. A row type that cannot be filled this way (a computed
+column, a read-only member) stops the app at startup with the reason; pass `read: reader => ...` to map rows yourself.
+An unknown ADO.NET provider also fails at startup until you set `options.Dialect`.
 
 `WithMemoryCache` works the same over a SQL grid. For data that is small or slow to query, `FromLoader(load)` runs
 any loading code once and serves the grid from memory.

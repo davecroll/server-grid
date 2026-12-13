@@ -37,7 +37,7 @@ internal static class TestGrids
 
     /// <summary>The sample's raw-SQL grid (same query and mapper) over SQLite, without the Postgres trigram search.</summary>
     public static GridDefinition Sql(Action<SqlGridOptions>? configure = null) =>
-        Build("sql", g => g.FromSql(SqliteTrades.OpenAsync, TradesSqlGrid.Query, TradesSqlGrid.Read, configure));
+        Build("sql", g => g.FromSql(SqliteTrades.OpenAsync, TradesSqlGrid.Query, configure: configure));
 
     public static GridDefinition Build(string id, Func<GridBuilder<Trade>, GridBuilder<Trade>> source, IServiceProvider? services = null) =>
         source(new GridBuilder<Trade>(id).AddTradeColumns()).Build(services ?? Services);

@@ -8,7 +8,7 @@ namespace ServerGrid.Sql;
 
 /// <summary>
 /// Pushes filtering, sorting, paging, grouping, aggregation and value lists into SQL around a query you write, over
-/// any ADO.NET provider. Rows are read by your mapper; nothing is materialised beyond the requested block (and the
+/// any ADO.NET provider. Rows are read by the grid's mapper (yours, or one built from the columns); nothing is materialised beyond the requested block (and the
 /// group list at group levels). Semantics match the LINQ sources: blanks are null or empty text, text filters are
 /// case-insensitive, set filters are exact.
 /// </summary>
