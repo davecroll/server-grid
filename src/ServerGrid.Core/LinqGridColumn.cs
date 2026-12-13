@@ -111,8 +111,7 @@ public sealed class GridColumnMap<T>
     public IReadOnlyList<LinqGridColumn<T>> Columns { get; }
     public LinqGridColumn<T> RowKey { get; }
 
-    /// <summary>Search the grid adds to quick search (<c>GridBuilder.QuickSearch</c>), or null.</summary>
-
+    /// <summary>The column with key <paramref name="key"/>; an unknown key is a <see cref="GridQueryException"/>.</summary>
     public LinqGridColumn<T> this[string key] =>
         _byKey.TryGetValue(key, out var c) ? c : throw new GridQueryException($"Unknown column '{key}'.");
 

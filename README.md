@@ -65,14 +65,16 @@ dashboard:
 AG Grid Enterprise runs unlicensed, which shows a watermark and console banner. Set `NEXT_PUBLIC_AG_GRID_LICENSE_KEY`
 on the web app to remove them.
 
-The sample registers the same trades grid twice, to show both ways of querying a database:
+The sample registers the same trades grid twice, to show both ways of querying a database, and a third grid over a
+source the grid cannot query itself:
 
 | Grid | Source |
 |---|---|
 | `trades` | EF Core: LINQ over `Trade` with navigations to traders, counterparties and instruments, translated to SQL. |
 | `trades-sql` | Raw SQL through Npgsql (`ServerGrid.Sql`): one hand-written query, with filters, sorts, paging and grouping added around it. |
+| `traders` | A `GridAdapter` over an existing service method with its own criteria object (see [Bespoke data sources](#bespoke-data-sources)). Its Blazor page, `TradersPage.razor`, is the plain typed page to copy. |
 
-Both have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
+The two trade grids have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
 memory, reloaded every 5 minutes; set it to `false` to send every operation to Postgres. Either way quick search runs
 in Postgres and finds trader names, typos allowed (`pg_trgm` similarity): "Mia Jonson" finds Mia Johnson, closest
 first. Trader names link to `/traders/{id}`.
@@ -93,9 +95,11 @@ public sealed class TradesGrid : GridConfiguration<Trade>
         .Column("trader", t => t.Trader.Name, c => c.Groupable().LinkTo(t => t.Trader.Id, "/traders/{id}"))
         .Column(t => t.Desk, c => c.Groupable())
         .Column(t => t.Notional, c => c.Format("N2").Aggregations(GridAggFunc.Sum, GridAggFunc.Avg))
-        .FromDbContext<Trade, TradesDb>(db => db.Trades, options => options.QuickSearch(   // optional, see below
-            match: (t, term) => EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
-            rank:  (t, term) => EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name)));
+        .FromDbContext<Trade, TradesDb>(db => db.Trades, options => options
+            .UseLike((s, p, e) => EF.Functions.ILike(s, p, e))   // Postgres ILIKE for filters and the default search
+            .QuickSearch(                                        // optional: your own search, see below
+                match: (t, term) => EF.Functions.TrigramsAreSimilar(t.Trader.Name, term) || EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
+                rank: (t, term) => Math.Max(EF.Functions.TrigramsSimilarity(t.Trader.Name, term), EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))));
 }
 ```
 
@@ -110,7 +114,8 @@ app.MapOpenApi();                                       // + app.MapScalarApiRef
 ```
 
 * `FromDbContext` needs `AddDbContextFactory<TDb>` (or the pooled variant): each grid call gets its own short-lived
-  context, because a grid runs several queries at once.
+  context, because a grid runs several queries at once. Text filters match case-insensitively with
+  `lower(col) LIKE lower(pattern)` on any provider; `UseLike` swaps in the provider's own, here Postgres `ILIKE`.
 * **Without `WithMemoryCache`** every request runs against the source: for EF Core and raw SQL, one SQL query per
   block (counts and group lists are cached for 30 seconds).
 * **With it** the grid's rows are loaded once per instance (shared by every user, or per tenant with `PartitionBy`)
@@ -140,8 +145,8 @@ public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration
             """,
             read: r => new Trade { Id = r.GetInt32("id"), ... },
             options => options.QuickSearch(
-                match: "@search <% {trader}",
-                rank:  "word_similarity(@search, {trader})"));
+                match: "{trader} % @search OR {trader} %> @search",
+                rank: "GREATEST(similarity({trader}, @search), word_similarity(@search, {trader}))"));
 }
 ```
 
@@ -207,28 +212,51 @@ Blazor (Interactive Server):
 
 ## Bespoke data sources
 
-When the built-in sources don't fit (a stored procedure that pages itself, a REST API, a search engine), subclass
-`GridAdapter<T>`. You implement one method for rows. Grouping, value lists and counts are optional, and you declare
-what you support:
+When the built-in sources don't fit (a stored procedure that pages itself, a REST API, a search engine, an existing
+service method), subclass `GridAdapter<T>`. You implement one method for rows. Grouping, value lists and counts are
+optional, and you declare what you support. The sample's traders grid
+([TradersGrid.cs](samples/ServerGrid.Sample.Api/Grids/TradersGrid.cs)) translates grid requests into the criteria of an
+existing service:
 
 ```csharp
-public sealed class ProductSearchAdapter(SearchClient client) : GridAdapter<Product>
+public sealed class TraderDirectoryAdapter(TraderDirectory directory) : GridAdapter<TraderSummary>
 {
     public override GridCapabilities Capabilities => GridCapabilities.RowsOnly with { QuickSearch = true };
 
-    protected override async ValueTask<GridPage<Product>> GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken ct)
+    protected override async ValueTask<GridPage<TraderSummary>> GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken ct)
     {
-        var hits = await client.SearchAsync(request.QuickSearch ?? "*", ToSearchFilter(request.Filter), request.Sort, request.Skip, request.Take, ct);
-        return new(hits.Documents, hits.Total);
+        var search = new TraderSearch { Text = request.QuickSearch, Skip = request.Skip, Take = request.Take };
+        foreach (var term in GridFilter.AndTerms(request.Filter))   // the filter as AND-ed terms; an OR is refused
+        {
+            switch (term)
+            {
+                case ConditionFilter { Column: "name", Operator: FilterOperator.Contains, Value: string text }:
+                    search.NameContains = text;
+                    break;
+                case ConditionFilter { Column: "notional" } c:
+                    (search.MinNotional, search.MaxNotional) = Range(c, search.MinNotional, search.MaxNotional);
+                    break;
+                // ... one case per field the service can filter
+                default:
+                    throw Unsupported(term);   // 400: "This grid cannot filter Notional with "is greater than"."
+            }
+        }
+        // ... map request.Sort to the service's sort
+        var result = await directory.SearchAsync(search, ct);
+        return new(result.Traders, result.Total);
     }
 }
 
-// in the grid's Configure: columns as usual, then
-    .FromAdapter<ProductSearchAdapter>()     // created once, with constructor injection
+// in the grid's Configure: columns as usual (Filterable(false) on those the service cannot filter), then
+    .FromAdapter<TraderDirectoryAdapter>()     // created once, with constructor injection
 ```
 
 * **The request is flat**: filter, quick search, sort, skip and take. Group keys are already part of the filter,
   and the grid never asks for anything you didn't declare (the front ends hide it, and the server rejects it).
+* **Filters** arrive as a tree of `AndFilter`, `OrFilter`, `ConditionFilter` and `SetFilter`, with values already of
+  the column's type. `GridFilter.AndTerms(filter)` lists the terms of an AND-only filter, for sources that take one
+  value per field; for a source with its own boolean query language, translate the tree recursively. Throw
+  `Unsupported(term)` (or any `NotSupportedException`) for what your source cannot do: the user gets the message.
 * **Optional overrides**: `CountAsync` when the page has no total; `GetGroupsAsync` returns every group of one level
   (the grid sorts and pages them); `GetValuesAsync` returns a filter's value list. Declaring grouping or value lists
   without overriding the method is an error when the grid is built.

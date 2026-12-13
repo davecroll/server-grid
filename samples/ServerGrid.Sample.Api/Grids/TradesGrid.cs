@@ -18,13 +18,11 @@ public sealed class TradesGrid : GridConfiguration<Trade>
     protected override void Configure(GridBuilder<Trade> grid) => grid
         .Title("Trades (EF Core)")
         .AddTradeColumns()
-        .FromDbContext<Trade, TradesDb>(db => db.Trades, options =>
-        {
-            options.StringMatcher = new LikeStringMatcher((s, p, e) => EF.Functions.ILike(s, p, e), lowerCase: false);
-            options.QuickSearch(
+        .FromDbContext<Trade, TradesDb>(db => db.Trades, options => options
+            .UseLike((s, p, e) => EF.Functions.ILike(s, p, e))
+            .QuickSearch(
                 match: (t, term) => EF.Functions.TrigramsAreSimilar(t.Trader.Name, term) || EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),
-                rank: (t, term) => Math.Max(EF.Functions.TrigramsSimilarity(t.Trader.Name, term), EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name)));
-        });
+                rank: (t, term) => Math.Max(EF.Functions.TrigramsSimilarity(t.Trader.Name, term), EF.Functions.TrigramsWordSimilarity(term, t.Trader.Name))));
 }
 
 public static class TradeColumns

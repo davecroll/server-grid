@@ -12,6 +12,7 @@ export const BLAZOR_URL = process.env.BLAZOR_URL?.replace(/\/+$/, '') || undefin
 export const SAMPLE_GRIDS: Record<string, string> = {
   trades: 'EF Core over Postgres. Quick search finds trader names, typos allowed, closest first.',
   'trades-sql': 'The same grid over raw SQL through ADO.NET (ServerGrid.Sql), with the same trader-name search.',
+  traders: 'A GridAdapter over an existing service method: filters, sort and paging become its search criteria.',
 };
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status?: number; message: string };

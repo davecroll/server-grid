@@ -1,20 +1,11 @@
 @page "/grids/{Id}"
 @inject IGridRegistry Registry
 
+@* Any registered grid by id. The trade grids get typed cell templates; others show their schema's columns.
+   For a single grid, a typed page like TradersPage.razor is simpler. *@
 <PageTitle>@Id</PageTitle>
 
-<div class="page">
-    <header class="page-header">
-        <a href="">← Grids</a>
-        <nav>
-            @foreach (var other in Registry.GridIds.Order())
-            {
-                <a class="@(other == Id ? "active" : null)" href="grids/@other">@other</a>
-            }
-        </nav>
-        <p>Blazor Interactive Server: rows are rendered on the server and only HTML diffs cross the wire.</p>
-    </header>
-
+<GridFrame GridId="@Id">
     @if (Registry.Find(Id)?.RowType == typeof(Trade))
     {
         <ServerGrid TItem="Trade" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30">
@@ -32,10 +23,9 @@
     }
     else
     {
-        @* Any other grid, with columns straight from its schema. *@
         <ServerGrid TItem="object" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30" />
     }
-</div>
+</GridFrame>
 
 @code {
     [Parameter] public string Id { get; set; } = "";

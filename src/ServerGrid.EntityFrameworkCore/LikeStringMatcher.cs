@@ -5,8 +5,8 @@ namespace ServerGrid.EntityFrameworkCore;
 
 /// <summary>
 /// Case-insensitive text matching through SQL LIKE. The default lowers both sides (<c>lower(col) LIKE lower(pattern)</c>),
-/// which works on every provider. Supply a provider-specific template instead, e.g. Npgsql's ILIKE:
-/// <c>new LikeStringMatcher((s, p, e) =&gt; EF.Functions.ILike(s, p, e), lowerCase: false)</c>.
+/// which works on every provider. A provider's own case-insensitive LIKE avoids lowering the column, e.g. Npgsql's ILIKE:
+/// <c>options.UseLike((s, p, e) =&gt; EF.Functions.ILike(s, p, e))</c>.
 /// Wildcards in user input are escaped with a backslash.
 /// </summary>
 public sealed class LikeStringMatcher : IStringMatcher
@@ -18,8 +18,8 @@ public sealed class LikeStringMatcher : IStringMatcher
     public static LikeStringMatcher Default { get; } = new((s, p, e) => EF.Functions.Like(s.ToLower(), p, e), lowerCase: true);
 
     /// <param name="like">Template taking (column, pattern, escape character).</param>
-    /// <param name="lowerCase">Lower-case the pattern (use when the template lowers the column).</param>
-    public LikeStringMatcher(Expression<Func<string, string, string, bool>> like, bool lowerCase)
+    /// <param name="lowerCase">Lower-case the pattern (use when the template lowers the column instead of matching case-insensitively).</param>
+    public LikeStringMatcher(Expression<Func<string, string, string, bool>> like, bool lowerCase = false)
     {
         _like = like;
         _lowerCase = lowerCase;

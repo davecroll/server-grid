@@ -24,15 +24,31 @@ namespace ServerGrid;
 /// </para>
 /// </remarks>
 /// <example>
+/// A source that takes one criterion per field, such as a REST API's query parameters:
 /// <code>
-/// public sealed class ProductSearchAdapter(SearchClient client) : GridAdapter&lt;Product&gt;
+/// public sealed class ProductApiAdapter(ProductApi api) : GridAdapter&lt;Product&gt;
 /// {
 ///     public override GridCapabilities Capabilities =&gt; GridCapabilities.RowsOnly with { QuickSearch = true };
 ///
 ///     protected override async ValueTask&lt;GridPage&lt;Product&gt;&gt; GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken cancellationToken)
 ///     {
-///         var hits = await client.SearchAsync(request.QuickSearch ?? "*", ToSearchFilter(request.Filter), request.Sort, request.Skip, request.Take, cancellationToken);
-///         return new(hits.Documents, hits.Total);
+///         var query = new ProductQuery { Text = request.QuickSearch, Skip = request.Skip, Take = request.Take };
+///         foreach (var term in GridFilter.AndTerms(request.Filter))
+///         {
+///             switch (term)
+///             {
+///                 case ConditionFilter { Column: "category", Operator: FilterOperator.EqualTo, Value: string category }:
+///                     query.Category = category;
+///                     break;
+///                 case ConditionFilter { Column: "price", Operator: FilterOperator.LessThanOrEqual, Value: decimal maxPrice }:
+///                     query.MaxPrice = maxPrice;
+///                     break;
+///                 default:
+///                     throw Unsupported(term);
+///             }
+///         }
+///         var page = await api.SearchAsync(query, cancellationToken);
+///         return new(page.Items, page.Total);
 ///     }
 /// }
 /// </code>
@@ -57,6 +73,21 @@ public abstract class GridAdapter<T> : IGridDataSource
 
     /// <summary>The grid's columns, for mapping column keys to your source's fields. Set when the grid is built.</summary>
     protected GridColumnMap<T> Columns => _columns ?? throw new InvalidOperationException("The adapter is not attached to a grid yet.");
+
+    /// <summary>
+    /// An exception for a filter term your source cannot express, with a message for the user, e.g. <c>This grid
+    /// cannot filter Notional with "is greater than".</c> Throw it as the last case when translating filters; the
+    /// client gets a 400 with the message.
+    /// </summary>
+    protected NotSupportedException Unsupported(GridFilter term) => term switch
+    {
+        ConditionFilter c => new($"This grid cannot filter {HeaderOf(c.Column)} with \"{FilterOperators.Describe(c.Operator)}\"."),
+        SetFilter s => new($"This grid cannot filter {HeaderOf(s.Column)} by a list of values."),
+        _ => new("This grid cannot combine filters with OR."),
+    };
+
+    private string HeaderOf(string column) =>
+        _columns is not null && _columns.Contains(column) ? _columns[column].Schema.Header ?? column : column;
 
     /// <summary>
     /// One block of leaf rows. Return <see cref="GridPage{T}.Total"/> when the source reports it cheaply; otherwise

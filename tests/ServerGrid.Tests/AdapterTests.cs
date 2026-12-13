@@ -34,18 +34,21 @@ internal class TradeApiAdapter : GridAdapter<Trade>
     protected override ValueTask<long?> CountAsync(GridRowsRequest request, GridContext context, CancellationToken cancellationToken) =>
         ValueTask.FromResult(Count?.Invoke());
 
-    protected IEnumerable<Trade> Matching(GridFilter? filter, string? quickSearch) => TestGrids.Trades
-        .Where(t => Matches(t, filter))
-        .Where(t => quickSearch is null || t.Trader.Name.Contains(quickSearch, StringComparison.OrdinalIgnoreCase))
-        .OrderBy(t => t.Id);
-
-    private bool Matches(Trade t, GridFilter? filter) => filter switch
+    protected IEnumerable<Trade> Matching(GridFilter? filter, string? quickSearch)
     {
-        null => true,
-        AndFilter and => and.Filters.All(f => Matches(t, f)),
+        var terms = GridFilter.AndTerms(filter);
+        return TestGrids.Trades
+            .Where(t => terms.All(term => Matches(t, term)))
+            .Where(t => quickSearch is null || t.Trader.Name.Contains(quickSearch, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(t => t.Id)
+            .ToList();
+    }
+
+    private bool Matches(Trade t, GridFilter term) => term switch
+    {
         SetFilter set => set.Values.Contains(Columns[set.Column].Getter(t)) != set.Exclude,
         ConditionFilter { Operator: FilterOperator.EqualTo } c => Equals(Columns[c.Column].Getter(t), c.Value),
-        _ => throw new NotSupportedException($"The API cannot filter with {filter}."),
+        _ => throw Unsupported(term),
     };
 }
 
@@ -175,13 +178,33 @@ public class AdapterTests
     [Fact]
     public async Task Filters_the_adapter_cannot_handle_are_bad_requests_not_server_errors()
     {
-        // The fake API only understands AND-ed equality and set filters; NotSupportedException becomes a 400.
+        // The fake API only understands AND-ed equality and set filters; what it cannot do becomes a 400.
         var grid = Grid(new TradeApiAdapter());
-        var error = await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery
+        var or = await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery
         {
-            Filter = GridFilter.Any(new SetFilter("desk", ["FX"]), new ConditionFilter("notional", FilterOperator.GreaterThan, 1000m)),
+            Filter = GridFilter.Any(new SetFilter("desk", ["FX"]), new ConditionFilter("notional", FilterOperator.EqualTo, 1000m)),
         }));
-        Assert.Contains("cannot filter", error.Message);
+        Assert.Equal("This grid cannot combine filters with OR.", or.Message);
+
+        var header = grid.Schema.Columns.Single(c => c.Key == "notional").Header ?? "notional";
+        var greaterThan = await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery
+        {
+            Filter = GridFilter.All(new SetFilter("desk", ["FX"]), new ConditionFilter("notional", FilterOperator.GreaterThan, 1000m)),
+        }));
+        Assert.Equal($"This grid cannot filter {header} with \"is greater than\".", greaterThan.Message);
+    }
+
+    [Fact]
+    public void And_terms_flatten_nested_ands()
+    {
+        var desk = new SetFilter("desk", ["FX"]);
+        var region = new ConditionFilter("region", FilterOperator.EqualTo, "APAC");
+        var side = new ConditionFilter("side", FilterOperator.EqualTo, "Buy");
+
+        Assert.Empty(GridFilter.AndTerms(null));
+        Assert.Equal([desk], GridFilter.AndTerms(desk));
+        Assert.Equal([desk, region, side], GridFilter.AndTerms(new AndFilter([desk, new AndFilter([region, side])])));
+        Assert.Throws<GridQueryException>(() => GridFilter.AndTerms(new AndFilter([desk, new OrFilter([region, side])])));
     }
 
     [Fact]

@@ -205,6 +205,7 @@ classDiagram
         <<abstract>>
         +All(filters)$ GridFilter?
         +Any(filters)$ GridFilter?
+        +AndTerms(GridFilter?)$ GridFilter[]
         +ReferencedColumns() IEnumerable~string~
         +Without(string column) GridFilter?
         +Rewrite(condition, set) GridFilter?
@@ -304,6 +305,7 @@ classDiagram
         #CountAsync(GridRowsRequest) long?
         #GetGroupsAsync(GridGroupsRequest) GridGroupRow[]
         #GetValuesAsync(GridValuesRequest) GridValuesResult
+        #Unsupported(GridFilter term) NotSupportedException
     }
     class GridRowsRequest {
         +GridFilter? Filter
@@ -435,7 +437,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     REG["services.AddGrid&lt;TradesGrid&gt;()"] -->|optional| WMC[".WithMemoryCache(o =&gt; ...)<br/><i>GridCacheRegistration</i>"]
-    REG --> REGISTRY["GridRegistry<br/>(builds each grid once, on first use)"]
+    REG --> REGISTRY["GridRegistry<br/>(builds every grid once, at startup)"]
     WMC -. by grid id or class .-> REGISTRY
     REGISTRY --> BUILD["GridConfiguration.Build()<br/>→ GridDefinition"]
     BUILD -->|no cache registered| Q["source (+ decorators)"]
@@ -505,11 +507,12 @@ classDiagram
         +FromDbContext~T,TDb~(GridBuilder~T~, Func~TDb, IQueryable~T~~, Action~QueryableGridOptions~)
         +FromDbContext~T,TDb~(GridBuilder~T~, Func~TDb, GridContext, IQueryable~T~~, ...)
         +UseEntityFrameworkCore(QueryableGridOptions, LikeStringMatcher?)
+        +UseLike~TOptions~(TOptions, Expression caseInsensitiveLike)
     }
     class EfCoreQueryExecutor
     class LikeStringMatcher {
         +Default$ LikeStringMatcher
-        +LikeStringMatcher(Expression~Func~string,string,string,bool~~ like, bool lowerCase)
+        +LikeStringMatcher(Expression~Func~string,string,string,bool~~ like, bool lowerCase = false)
     }
     class IQueryExecutor { <<interface>> }
     class IStringMatcher { <<interface>> }
@@ -522,9 +525,10 @@ classDiagram
 ```
 
 `FromDbContext` creates a short-lived `DbContext` for each call from `IDbContextFactory<TDb>`, which is required (the
-grid fails at startup without one): a grid runs blocks, counts and value lists at once, which one context cannot, uses `AsNoTracking`, EF's async APIs, and
-LIKE with escaped wildcards for case-insensitive text matching (`lower(col) LIKE lower(p)` by default, or a provider
-function such as Npgsql's `ILIKE`).
+grid fails at startup without one): a grid runs blocks, counts and value lists at once, which one context cannot. It
+uses `AsNoTracking`, EF's async APIs, and LIKE with escaped wildcards for case-insensitive text matching:
+`lower(col) LIKE lower(p)` by default, or the provider's own case-insensitive LIKE with
+`options.UseLike((s, p, e) => EF.Functions.ILike(s, p, e))` (Npgsql).
 
 ## ServerGrid.Sql
 
@@ -545,7 +549,6 @@ classDiagram
         +SqlDialect? Dialect
         +bool EnumsAsText
         +TimeSpan ResultCacheDuration
-        +SqlQuickSearch? Search
         +QuickSearch(string match, string? rank)
     }
     class SqlDialect {

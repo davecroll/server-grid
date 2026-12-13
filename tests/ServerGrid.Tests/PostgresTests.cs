@@ -60,6 +60,17 @@ public sealed class PostgresDatabase : IAsyncLifetime
         var registry = provider.GetRequiredService<IGridRegistry>();
         return [registry.Find("trades")!.WithServices(provider), registry.Find("trades-sql")!.WithServices(provider)];
     }
+
+    /// <summary>The sample's traders grid: an adapter over <see cref="TraderDirectory"/>.</summary>
+    public GridDefinition TradersGrid()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(DataSource!);
+        services.AddSingleton<TraderDirectory>();
+        services.AddGrid<TradersGrid>();
+        var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IGridRegistry>().Find("traders")!.WithServices(provider);
+    }
 }
 
 public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDatabase>
@@ -137,5 +148,48 @@ public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDa
             var sorted = await grid.Rows(new GridQuery { QuickSearch = misspelled, EndRow = 50, Sort = [new GridSort("id")] });
             Assert.Equal(sorted.Ids().Order(), sorted.Ids());
         }
+    }
+
+    [PostgresFact]
+    public async Task Traders_adapter_translates_filters_sort_and_paging_into_service_criteria()
+    {
+        var grid = database.TradersGrid();
+        var summaries = TestGrids.Data.Traders.Select(tr =>
+        {
+            var trades = Trades.Where(t => t.TraderId == tr.Id).ToList();
+            return new { tr.Id, tr.Name, Trades = (long)trades.Count, Notional = trades.Sum(t => t.Notional) };
+        }).ToList();
+        var notionals = summaries.Select(s => s.Notional).Order().ToList();
+        var (low, high) = (notionals[notionals.Count / 4], notionals[notionals.Count * 3 / 4]);
+
+        var query = new GridQuery
+        {
+            Filter = GridFilter.All(
+                new ConditionFilter("name", FilterOperator.Contains, "A"),
+                new ConditionFilter("notional", FilterOperator.GreaterThanOrEqual, low),
+                new ConditionFilter("notional", FilterOperator.LessThanOrEqual, high)),
+            Sort = [new GridSort("trades", SortDirection.Desc)],
+            EndRow = 1000,
+        };
+        var expected = summaries
+            .Where(s => s.Name.Contains('a', StringComparison.OrdinalIgnoreCase) && s.Notional >= low && s.Notional <= high)
+            .OrderByDescending(s => s.Trades).ThenBy(s => s.Id)
+            .Select(s => s.Id).ToList();
+        Assert.NotEmpty(expected);
+
+        var all = await grid.Rows(query);
+        Assert.Equal(expected, all.Rows!.Cast<TraderSummary>().Select(t => t.Id));
+        Assert.Equal(expected.Count, all.RowCount);
+
+        var page = await grid.Rows(query with { StartRow = 2, EndRow = 5 });
+        Assert.Equal(expected.Skip(2).Take(3), page.Rows!.Cast<TraderSummary>().Select(t => t.Id));
+        Assert.Equal(expected.Count, page.RowCount);
+
+        var greaterThan = await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery
+        {
+            Filter = new ConditionFilter("notional", FilterOperator.GreaterThan, low),
+        }));
+        Assert.Equal("This grid cannot filter Notional with \"is greater than\".", greaterThan.Message);
+        await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery { Sort = [new GridSort("trades"), new GridSort("name")] }));
     }
 }

@@ -19,8 +19,7 @@ public sealed class SqlGridOptions
 
     public GridCapabilities Capabilities { get; set; } = GridCapabilities.All;
 
-    /// <summary>The grid's own quick-search SQL (see <see cref="QuickSearch"/>), or null for the default.</summary>
-    public SqlQuickSearch? Search { get; set; }
+    internal SqlQuickSearch? Search { get; private set; }
 
     /// <summary>
     /// The grid's quick search, replacing the default ("contains" on every searchable text column): a SQL
@@ -42,4 +41,4 @@ public sealed class SqlGridOptions
 }
 
 /// <summary>A grid's quick-search SQL: a condition and an optional relevance score (higher is better).</summary>
-public sealed record SqlQuickSearch(string Match, string? Rank);
+internal sealed record SqlQuickSearch(string Match, string? Rank);

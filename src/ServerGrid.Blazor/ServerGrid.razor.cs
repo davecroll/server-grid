@@ -934,7 +934,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         : throw new InvalidOperationException(
             $"Grid '{_definition?.Id}' returned a row of type {row.GetType().Name}, which is not {typeof(TItem).Name}. Set TItem to the row type its data source produces.");
 
-    /// <summary>Render key: the schema's row key value when there is one, otherwise the row object.</summary>
+    /// <summary>Render key: the row's key value (the row object itself only before the schema has loaded, or for a null key).</summary>
     private object RowKeyFor(GridRow row) =>
         _definition is null ? row.Row : _definition.RowAccessor.GetValue(row.Row, _definition.Schema.RowKey) ?? row.Row;
 

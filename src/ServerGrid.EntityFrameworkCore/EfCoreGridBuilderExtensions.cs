@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -48,6 +49,18 @@ public static class EfCoreGridBuilderExtensions
     {
         options.Executor = EfCoreQueryExecutor.Instance;
         options.StringMatcher = matcher ?? LikeStringMatcher.Default;
+        return options;
+    }
+
+    /// <summary>
+    /// Matches text with the provider's own case-insensitive LIKE instead of <c>lower(col) LIKE lower(pattern)</c>,
+    /// e.g. on PostgreSQL (Npgsql): <c>options.UseLike((s, p, e) =&gt; EF.Functions.ILike(s, p, e))</c>.
+    /// </summary>
+    /// <param name="caseInsensitiveLike">Template taking (column, pattern, escape character).</param>
+    public static TOptions UseLike<TOptions>(this TOptions options, Expression<Func<string, string, string, bool>> caseInsensitiveLike)
+        where TOptions : QueryableGridOptions
+    {
+        options.StringMatcher = new LikeStringMatcher(caseInsensitiveLike);
         return options;
     }
 }

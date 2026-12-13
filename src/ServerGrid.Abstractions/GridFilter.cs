@@ -33,6 +33,20 @@ public abstract record GridFilter
         return list.Count switch { 0 => null, 1 => list[0], _ => new OrFilter(list) };
     }
 
+    /// <summary>
+    /// The filter as a list of terms that must all hold, for sources that take one criterion per field (a REST API's
+    /// query parameters, a repository's criteria object): nested ANDs are flattened, and a null filter gives an empty
+    /// list. Each term is a <see cref="ConditionFilter"/> or a <see cref="SetFilter"/>. A filter with an OR cannot be
+    /// listed this way, so it is refused with a <see cref="GridQueryException"/> (the user sees its message).
+    /// </summary>
+    public static IReadOnlyList<GridFilter> AndTerms(GridFilter? filter) => filter switch
+    {
+        null => [],
+        AndFilter and => [.. and.Filters.SelectMany(AndTerms)],
+        OrFilter => throw new GridQueryException("This grid cannot combine filters with OR."),
+        _ => [filter],
+    };
+
     /// <summary>Every column key referenced anywhere in the tree.</summary>
     public abstract IEnumerable<string> ReferencedColumns();
 

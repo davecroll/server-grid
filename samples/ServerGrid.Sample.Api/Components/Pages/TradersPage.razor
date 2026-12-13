@@ -1,0 +1,12 @@
+@page "/grids/traders"
+
+@* One grid, typed by its row: columns come from TradersGrid; GridColumn overrides presentation only. *@
+<PageTitle>Traders</PageTitle>
+
+<GridFrame GridId="traders">
+    <ServerGrid TItem="TraderSummary" Grid="traders" Height="calc(100vh - 7rem)" RowHeight="30">
+        <GridColumn Property="@(t => t.LastTrade)" Header="Last traded">
+            <CellTemplate>@context.LastTrade?.ToString("d MMM yyyy")</CellTemplate>
+        </GridColumn>
+    </ServerGrid>
+</GridFrame>

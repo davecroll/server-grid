@@ -1,0 +1,21 @@
+@inject IGridRegistry Registry
+
+@* The sample's page chrome around a grid: a link home and to the other grids. *@
+<div class="page">
+    <header class="page-header">
+        <a href="">← Grids</a>
+        <nav>
+            @foreach (var id in Registry.GridIds.Order())
+            {
+                <a class="@(id == GridId ? "active" : null)" href="grids/@id">@id</a>
+            }
+        </nav>
+        <p>Blazor Interactive Server: rows are rendered on the server and only HTML diffs cross the wire.</p>
+    </header>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string GridId { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

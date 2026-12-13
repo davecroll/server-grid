@@ -22,6 +22,9 @@ if (builder.Configuration.GetValue<bool>("Grids:MemoryCache"))
     tradesSql.WithMemoryCache(options => options.RefreshInterval = TimeSpan.FromMinutes(5));
 }
 
+// Trader totals from an existing service method (TraderDirectory.SearchAsync), through a GridAdapter.
+builder.Services.AddGrid<TradersGrid>();
+
 // OpenAPI document + Scalar UI (/scalar) for the grid endpoints.
 builder.Services.AddOpenApi(options => options.AddServerGrids());
 
