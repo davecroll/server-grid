@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ServerGrid.AspNetCore;
 using ServerGrid.EntityFrameworkCore;
-using ServerGrid.Linq;
 using ServerGridSample.Data;
 using ServerGridSample.Grids;
 
@@ -159,6 +158,7 @@ public class EndpointTests
         Assert.Null(side["clrType"]);
         var trader = columns.First(c => c!["key"]!.GetValue<string>() == "trader")!;
         Assert.Equal("/traders/{traderId}", trader["link"]!.GetValue<string>());
+        Assert.True(trader["searchable"]!.GetValue<bool>()); // text columns are searched by the default quick search
         Assert.True(columns.First(c => c!["key"]!.GetValue<string>() == "traderId")!["auxiliary"]!.GetValue<bool>());
 
         var rows = await (await http.PostAsJsonAsync("/api/grids/trades/rows", JsonNode.Parse("""

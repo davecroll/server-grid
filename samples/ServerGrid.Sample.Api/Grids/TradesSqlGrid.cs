@@ -1,7 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using Npgsql;
-using ServerGrid.Linq;
+using ServerGrid;
 using ServerGrid.Sql;
 using ServerGridSample.Data;
 

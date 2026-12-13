@@ -23,7 +23,7 @@ public sealed class SqlGridOptions
     public SqlQuickSearch? Search { get; set; }
 
     /// <summary>
-    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column): a SQL
+    /// The grid's quick search, replacing the default ("contains" on every searchable text column): a SQL
     /// condition, and optionally a relevance score (higher is better) so that a search the user has not sorted
     /// returns the best matches first. In both, <c>{columnKey}</c> stands for a column of the grid's query,
     /// <c>@search</c> for the search term (trimmed) and <c>@searchPattern</c> for <c>%term%</c> (escaped for LIKE).

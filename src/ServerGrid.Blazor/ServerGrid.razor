@@ -32,7 +32,7 @@
                                 {
                                     <label class="sg-check">
                                         <input type="checkbox" checked="@col.IsVisible" @onchange="() => ToggleColumnVisible(col)" />
-                                        <span>@col.Title</span>
+                                        <span>@col.Header</span>
                                     </label>
                                 }
                                 <div class="sg-dropdown-footer">
@@ -59,7 +59,7 @@
                     {
                         var column = Columns.FirstOrDefault(c => c.Key == key);
                         <span class="sg-chip sg-chip-filter">
-                            <strong>@(column?.Title ?? key)</strong> @DescribeFilter(column, filter)
+                            <strong>@(column?.Header ?? key)</strong> @DescribeFilter(column, filter)
                             <button type="button" title="Remove filter" @onclick="() => ClearFilterAsync(key)">×</button>
                         </span>
                     }
@@ -71,7 +71,7 @@
                             {
                                 var sort = _sorts[i];
                                 var column = Columns.FirstOrDefault(c => c.Key == sort.Column);
-                                <strong>@(i > 0 ? ", " : " ")@(column?.Title ?? sort.Column) @(sort.Descending ? "▼" : "▲")</strong>
+                                <strong>@(i > 0 ? ", " : " ")@(column?.Header ?? sort.Column) @(sort.Descending ? "▼" : "▲")</strong>
                             }
                             <button type="button" title="Clear sort" @onclick="ClearSortAsync">×</button>
                         </span>
@@ -95,14 +95,14 @@
                                 var sortIndex = SortIndexOf(col);
                                 var filtered = IsFiltered(col);
                                 var menuOpen = ReferenceEquals(_menuColumn, col);
-                                <th class="sg-th @(col.Frozen ? "sg-frozen" : "") @(menuOpen ? "sg-th-menu-open" : "") @(sortIndex >= 0 ? "sg-th-sorted" : "") @(filtered ? "sg-th-filtered" : "")"
+                                <th class="sg-th @(col.Pinned ? "sg-frozen" : "") @(menuOpen ? "sg-th-menu-open" : "") @(sortIndex >= 0 ? "sg-th-sorted" : "") @(filtered ? "sg-th-filtered" : "")"
                                     style="@HeaderStyle(col)" data-key="@col.Key">
                                     <div class="sg-th-inner">
                                         <button type="button" class="sg-th-title @AlignClass(col)"
                                                 disabled="@(!col.Sortable)"
-                                                title="@(col.Sortable ? $"{col.Title} — click to sort, Shift+click to add a sort level" : col.Title)"
+                                                title="@(col.Sortable ? $"{col.Header} — click to sort, Shift+click to add a sort level" : col.Header)"
                                                 @onclick="e => OnHeaderClickAsync(col, e)">
-                                            <span class="sg-th-text">@col.Title</span>
+                                            <span class="sg-th-text">@col.Header</span>
                                             @if (sortIndex >= 0)
                                             {
                                                 <span class="sg-sort-indicator">
@@ -133,7 +133,7 @@
                                     @if (menuOpen)
                                     {
                                         <ColumnFilterMenu Column="col.Schema"
-                                                          Title="@col.Title"
+                                                          Title="@col.Header"
                                                           FormatValue="col.FormatValue"
                                                           Current="GetFilter(col.Key)"
                                                           AlignRight="IsNearRightEdge(col)"
@@ -163,7 +163,7 @@
                                 <tr class="sg-row sg-row-placeholder">
                                     @foreach (var col in visibleColumns)
                                     {
-                                        <td class="sg-cell @(col.Frozen ? "sg-frozen" : "")" style="@FrozenStyle(col)"><span class="sg-skeleton"></span></td>
+                                        <td class="sg-cell @(col.Pinned ? "sg-frozen" : "")" style="@PinnedStyle(col)"><span class="sg-skeleton"></span></td>
                                     }
                                 </tr>
                             }
@@ -192,8 +192,8 @@
                                 <tr @key="RowKeyFor(row)" class="sg-row @(row.Index == _selectedRow ? "sg-row-selected" : "") @(row.Index % 2 == 1 ? "sg-row-alt" : "")">
                                     @foreach (var col in visibleColumns)
                                     {
-                                        <td class="sg-cell @AlignClass(col) @(col.Frozen ? "sg-frozen" : "") @(IsSelected(row, col) ? "sg-cell-selected" : "") @col.CssClass"
-                                            style="@FrozenStyle(col)"
+                                        <td class="sg-cell @AlignClass(col) @(col.Pinned ? "sg-frozen" : "") @(IsSelected(row, col) ? "sg-cell-selected" : "") @col.CssClass"
+                                            style="@PinnedStyle(col)"
                                             @onclick="() => SelectCellAsync(row, col)">
                                             @if (col.CellTemplate is { } template)
                                             {
@@ -224,7 +224,7 @@
                     @if (_selectedRow >= 0)
                     {
                         <span class="sg-status-sep">·</span>
-                        <span>Row @((_selectedRow + 1).ToString("N0", CultureInfo.CurrentCulture))@(_selectedColumn is not null ? $", {Columns.FirstOrDefault(c => c.Key == _selectedColumn)?.Title}" : "")</span>
+                        <span>Row @((_selectedRow + 1).ToString("N0", CultureInfo.CurrentCulture))@(_selectedColumn is not null ? $", {Columns.FirstOrDefault(c => c.Key == _selectedColumn)?.Header}" : "")</span>
                     }
                     <span class="sg-spacer"></span>
                     @if (ShowDiagnostics)

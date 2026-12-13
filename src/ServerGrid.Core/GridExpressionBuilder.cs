@@ -2,10 +2,10 @@ using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>Whether expressions will be compiled and run in memory or translated by a query provider.</summary>
-public enum ExpressionTarget
+internal enum ExpressionTarget
 {
     /// <summary>LINQ-to-Objects: constants inline, hash sets for value lists.</summary>
     InMemory,
@@ -18,7 +18,7 @@ public enum ExpressionTarget
 /// Turns a normalised <see cref="GridQuery"/> into expression trees over <typeparamref name="T"/>. Because the output
 /// is expressions (not delegates) the same code serves in-memory arrays and any IQueryable provider.
 /// </summary>
-public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMatcher matcher, ExpressionTarget target)
+internal sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMatcher matcher, ExpressionTarget target)
 {
     private readonly GridSearch<T>? _search;
 
@@ -41,7 +41,7 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
 
         if (!string.IsNullOrWhiteSpace(quickSearch))
         {
-            // The grid's own search replaces the default: "contains" on any quick-searchable column.
+            // The grid's own search replaces the default: "contains" on any searchable column.
             Expression? any = null;
             if (_search is not null)
             {
@@ -49,7 +49,7 @@ public sealed class GridExpressionBuilder<T>(GridColumnMap<T> columns, IStringMa
             }
             else
             {
-                foreach (var column in columns.QuickSearchColumns)
+                foreach (var column in columns.SearchableColumns)
                 {
                     var member = column.Bind(row);
                     var test = Expression.AndAlso(NotNull(member), matcher.Build(member, quickSearch.Trim(), StringMatchKind.Contains, Parameter));

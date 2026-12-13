@@ -21,7 +21,13 @@ public sealed class GridDefinition
     /// </summary>
     public Func<ClaimsPrincipal, IServiceProvider, string>? PartitionBy { get; init; }
 
-    /// <summary>Authorization policy name, or "" for "any authenticated user". Null means anonymous access.</summary>
+    /// <summary>
+    /// Only signed-in users may use the grid; with <see cref="AuthorizationPolicy"/>, only those the policy allows.
+    /// False means anonymous access. Setting a policy implies it.
+    /// </summary>
+    public bool RequiresAuthentication { get => field || AuthorizationPolicy is not null; init; }
+
+    /// <summary>Authorization policy a signed-in user must also satisfy; null for any signed-in user.</summary>
     public string? AuthorizationPolicy { get; init; }
 
     /// <summary>The grid's request limits (<see cref="GridSchema.Limits"/>).</summary>
@@ -46,7 +52,7 @@ public sealed class GridDefinition
     public GridDefinition WithMemoryCache(GridCacheOptions options)
     {
         if (CreateMemoryCache is null)
-            throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory (FromItems, FromLoader), or its source cannot load all rows at once (an adapter without CanLoadAll, or FromSource without cacheable).");
+            throw new InvalidOperationException($"Grid '{Id}' cannot be cached in memory: it already runs in memory (FromItems, FromLoader), or its source cannot load all rows at once (an adapter without CanLoadAll, or FromSource without canLoadAll).");
         var cache = CreateMemoryCache(options);
         return new GridDefinition
         {
@@ -56,6 +62,7 @@ public sealed class GridDefinition
             RowAccessor = RowAccessor,
             RowType = RowType,
             PartitionBy = PartitionBy,
+            RequiresAuthentication = RequiresAuthentication,
             AuthorizationPolicy = AuthorizationPolicy,
         };
     }
@@ -103,13 +110,13 @@ public interface IGridConfiguration
 }
 
 /// <summary>Grid configuration from a delegate (<c>services.AddGrid("id", sp =&gt; ...)</c>).</summary>
-public sealed class DelegateGridConfiguration(string id, Func<IServiceProvider, GridDefinition> build) : IGridConfiguration
+internal sealed class DelegateGridConfiguration(string id, Func<IServiceProvider, GridDefinition> build) : IGridConfiguration
 {
     public string Id => id;
     public GridDefinition Build(IServiceProvider services) => build(services);
 }
 
-public sealed class GridRegistry : IGridRegistry
+internal sealed class GridRegistry : IGridRegistry
 {
     private readonly Dictionary<string, Lazy<GridDefinition>> _grids = new(StringComparer.OrdinalIgnoreCase);
 

@@ -13,7 +13,7 @@ The diagrams below are Mermaid (they render on GitHub and in most Markdown viewe
 flowchart LR
     subgraph dotnet[".NET packages (src/)"]
         ABS["ServerGrid.Abstractions<br/><i>protocol, contracts, registry</i>"]
-        LINQ["ServerGrid.Linq<br/><i>IQueryable, in-memory, memory cache,<br/>GridBuilder / GridConfiguration</i>"]
+        CORE["ServerGrid.Core<br/><i>GridBuilder / GridConfiguration / GridAdapter,<br/>IQueryable, in-memory, memory cache</i>"]
         EF["ServerGrid.EntityFrameworkCore<br/><i>async executor, LIKE/ILIKE,<br/>DbContext per call</i>"]
         SQL["ServerGrid.Sql<br/><i>FromSql: raw SQL over ADO.NET,<br/>SQL dialects</i>"]
         ASP["ServerGrid.AspNetCore<br/><i>MapServerGrids() endpoints</i>"]
@@ -23,9 +23,9 @@ flowchart LR
         AG["@servergrid/ag-grid<br/><i>client, AG Grid mapping,<br/>SSRM datasource, colDefs</i>"]
         AGR["@servergrid/ag-grid/react<br/><i>useServerGrid, &lt;ServerGrid&gt;</i>"]
     end
-    LINQ --> ABS
-    EF --> LINQ
-    SQL --> LINQ
+    CORE --> ABS
+    EF --> CORE
+    SQL --> CORE
     ASP --> ABS
     BLZ --> ABS
     AGR --> AG
@@ -90,6 +90,7 @@ classDiagram
         +IGridRowAccessor RowAccessor
         +Type? RowType
         +Func PartitionBy
+        +bool RequiresAuthentication
         +string? AuthorizationPolicy
         +GridLimits Limits
         +Func~GridCacheOptions, IGridDataSource~? CreateMemoryCache
@@ -251,7 +252,7 @@ classDiagram
     GridRowsResult *-- GridGroupRow
 ```
 
-## ServerGrid.Linq
+## ServerGrid.Core
 
 `GridConfiguration<T>` is the unit of registration: one class per grid, built by a fluent `GridBuilder<T>`. The grid
 describes its data (columns, links, source, and the source's quick search); whether it is held in memory is chosen when it is
@@ -278,8 +279,8 @@ classDiagram
         +FromItems(IEnumerable~T~)
         +FromLoader(load)
         +FromAdapter~TAdapter~()
-        +FromRows(rows, quickSearch?, canLoadAll?)
-        +FromSource(Func, cacheable?)
+        +FromPages(pages, quickSearch?, canLoadAll?)
+        +FromSource(Func, canLoadAll?)
         +Decorate(Func)
         +RequireAuthorization(string?)
         +PartitionBy(Func)
@@ -311,13 +312,13 @@ classDiagram
         +int Skip
         +int Take
     }
-    GridBuilder~T~ ..> GridAdapter~T~ : FromAdapter / FromRows
+    GridBuilder~T~ ..> GridAdapter~T~ : FromAdapter / FromPages
     GridAdapter~T~ ..> GridRowsRequest
 
     class GridColumnMap~T~ {
         +IReadOnlyList~LinqGridColumn~T~~ Columns
         +LinqGridColumn~T~? RowKey
-        +QuickSearchColumns
+        +SearchableColumns
     }
     class LinqGridColumn~T~ {
         +GridColumnSchema Schema
@@ -450,8 +451,8 @@ one call: a paging API asked for rows 0 to `int.MaxValue` would be asked for eve
 |---|---|---|
 | `FromQueryable` / `FromDbContext` | every query is SQL (counts and group lists cached briefly) | rows loaded once and queried in memory; quick search still SQL |
 | `FromSql` | every query is SQL around your query | same as above |
-| `FromAdapter` / `FromRows` | your adapter answers what it declares | only with `CanLoadAll`: loaded once; quick search still goes to the adapter |
-| `FromSource(...)` / own `IGridDataSource` | your source answers everything | only with `cacheable: true`, as above |
+| `FromAdapter` / `FromPages` | your adapter answers what it declares | only with `CanLoadAll`: loaded once; quick search still goes to the adapter |
+| `FromSource(...)` / own `IGridDataSource` | your source answers everything | only with `canLoadAll: true`, as above |
 | `FromLoader(load)` | in memory (the loader's rows; `RefreshInterval` in its options) | error: already in memory |
 | `FromItems(...)` | in memory, used as is | error: already in memory |
 
@@ -627,10 +628,10 @@ classDiagram
         <<component>>
         +string? Key
         +Expression? Property
-        +string? Title
+        +string? Header
         +int? Width
-        +bool? Frozen
-        +bool? Visible
+        +bool? Pinned
+        +bool? Hidden
         +string? Format
         +RenderFragment~TItem~? CellTemplate
     }
@@ -649,8 +650,8 @@ classDiagram
 ```
 
 The Blazor grid is an Interactive Server component: rows are rendered on the server and only HTML diffs reach the
-browser. Columns come from the grid's schema; `<GridColumn>` children only override presentation (title, width,
-template). Auxiliary columns are not shown, and `Link` columns render as anchors unless a `CellTemplate` is given. It
+browser. Columns come from the grid's schema; `<GridColumn>` children only override presentation (header, width,
+pinning, visibility, template). Auxiliary columns are not shown, and `Link` columns render as anchors unless a `CellTemplate` is given. It
 calls the same `GridDefinition` as the HTTP endpoints, so validation, partitioning and caching are shared.
 
 ## Adding a grid

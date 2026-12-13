@@ -24,7 +24,7 @@ Architecture and UML diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ```
 src/
   ServerGrid.Abstractions        protocol, IGridDataSource, schema, registry, query validation
-  ServerGrid.Linq                IQueryable / in-memory sources, memory cache, GridBuilder<T>, GridConfiguration<T>
+  ServerGrid.Core                GridBuilder<T>, GridConfiguration<T>, GridAdapter<T>; IQueryable / in-memory sources, memory cache
   ServerGrid.EntityFrameworkCore FromDbContext(), async execution, LIKE/ILIKE matching
   ServerGrid.Sql                 FromSql(): raw SQL over ADO.NET (PostgreSQL, SQLite; pluggable dialect)
   ServerGrid.AspNetCore          MapServerGrids() HTTP endpoints
@@ -148,7 +148,7 @@ public sealed class TradesSqlGrid(NpgsqlDataSource database) : GridConfiguration
 ### Quick search
 
 Without configuration, quick search finds rows where any text column contains the term (case-insensitive; opt a
-column out with `c.QuickSearch(false)`). To search differently, give the source your own search. It **replaces** the
+column out with `c.Searchable(false)`). To search differently, give the source your own search. It **replaces** the
 default and runs where the grid's queries run, in the source's own language:
 
 | Source | Your search | Term |
@@ -234,7 +234,7 @@ public sealed class ProductSearchAdapter(SearchClient client) : GridAdapter<Prod
   without overriding the method is an error when the grid is built.
 * **Memory cache**: `WithMemoryCache()` on an adapter grid is an error unless the adapter sets `CanLoadAll`, because
   the cache asks for every row in one call.
-* **Inline**: `FromRows((request, context, ct) => ...)` for a rows-only source in one function.
+* **Inline**: `FromPages((request, context, ct) => ...)` for a rows-only source in one function.
 
 `IGridDataSource` remains for full control of the raw `GridQuery` (`FromSource(...)`, or
 `services.AddGrid("id", sp => new GridDefinition { ... })` without typed columns).

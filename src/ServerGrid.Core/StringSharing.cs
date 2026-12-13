@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>
 /// Replaces equal strings in text columns with one shared instance when rows are loaded into memory. Rows from a

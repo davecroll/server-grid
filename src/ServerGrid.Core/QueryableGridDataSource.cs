@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>Executes queries. The default runs synchronously; ServerGrid.EntityFrameworkCore supplies EF's async APIs.</summary>
 public interface IQueryExecutor
@@ -11,7 +11,7 @@ public interface IQueryExecutor
     Task<bool> AnyAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken);
 }
 
-public sealed class SyncQueryExecutor : IQueryExecutor
+internal sealed class SyncQueryExecutor : IQueryExecutor
 {
     public static SyncQueryExecutor Instance { get; } = new();
     public Task<List<TResult>> ToListAsync<TResult>(IQueryable<TResult> query, CancellationToken cancellationToken) => Task.FromResult(query.ToList());
@@ -55,7 +55,7 @@ public sealed class QueryableGridOptions<T> : QueryableGridOptions
     internal GridSearch<T>? Search { get; private set; }
 
     /// <summary>
-    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column). The
+    /// The grid's quick search, replacing the default ("contains" on every searchable text column). The
     /// expressions run in the database, so they may use database functions, e.g. Postgres trigram similarity:
     /// <code>
     /// o.QuickSearch(
@@ -76,7 +76,7 @@ public sealed class QueryableGridOptions<T> : QueryableGridOptions
 /// Pushes filtering, sorting, paging, grouping, aggregation and value lists into an <see cref="IQueryable{T}"/>
 /// provider. Nothing is materialised beyond the requested block (and the group list at group levels).
 /// </summary>
-public sealed class QueryableGridDataSource<T> : IGridDataSource, IGridCacheControl
+internal sealed class QueryableGridDataSource<T> : IGridDataSource, IGridCacheControl
 {
     private readonly Func<GridContext, QuerySource<T>> _query;
     private readonly QueryableGridOptions _options;

@@ -46,8 +46,8 @@ public sealed record GridColumnSchema
     public bool Filterable { get; init; } = true;
     public bool Groupable { get; init; }
 
-    /// <summary>Included in quick search (text columns only).</summary>
-    public bool QuickSearch { get; init; }
+    /// <summary>Searched by the default quick search, a case-insensitive "contains" (text columns only).</summary>
+    public bool Searchable { get; init; }
 
     public IReadOnlyList<GridAggFunc> AggFuncs { get; init; } = [];
 
@@ -81,7 +81,6 @@ public sealed record GridColumnSchema
 public sealed record GridCapabilities
 {
     public static GridCapabilities All { get; } = new();
-    public static GridCapabilities FlatOnly { get; } = new() { Grouping = false, Aggregation = false };
 
     /// <summary>Rows only: no grouping, aggregation, value lists or quick search. Enable what a source supports with <c>with { ... }</c>.</summary>
     public static GridCapabilities RowsOnly { get; } = new() { Grouping = false, Aggregation = false, ValueLists = false, QuickSearch = false };

@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>
 /// Group-level support shared by the LINQ sources: building a provider-translatable GroupBy/aggregate projection,

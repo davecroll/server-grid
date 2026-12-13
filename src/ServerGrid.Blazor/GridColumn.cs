@@ -15,7 +15,7 @@ public sealed class GridColumn<TItem> : ComponentBase, IDisposable
 {
     private bool _registered;
     private int? _lastWidth;
-    private bool? _lastVisible;
+    private bool? _lastHidden;
 
     [CascadingParameter] internal ServerGrid<TItem>? Grid { get; set; }
 
@@ -26,16 +26,19 @@ public sealed class GridColumn<TItem> : ComponentBase, IDisposable
     [Parameter] public Expression<Func<TItem, object?>>? Property { get; set; }
 
     /// <summary>Header text. Defaults to the schema column's header, else its key.</summary>
-    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? Header { get; set; }
 
     /// <summary>Initial width in CSS pixels. Defaults to the schema width, else 140.</summary>
     [Parameter] public int? Width { get; set; }
 
-    /// <summary>Pins the column to the left edge during horizontal scrolling. Defaults to the schema's <c>Pinned = Left</c>.</summary>
-    [Parameter] public bool? Frozen { get; set; }
+    /// <summary>
+    /// Pins the column to the left edge during horizontal scrolling. Defaults to the schema's <c>Pinned</c>; this grid
+    /// pins on the left only, so a column the schema pins right scrolls normally.
+    /// </summary>
+    [Parameter] public bool? Pinned { get; set; }
 
-    /// <summary>Initial visibility. Defaults to the schema's <c>Hidden</c> flag. Users can still show/hide columns.</summary>
-    [Parameter] public bool? Visible { get; set; }
+    /// <summary>Hides the column initially. Defaults to the schema's <c>Hidden</c>. Users can still show/hide columns.</summary>
+    [Parameter] public bool? Hidden { get; set; }
 
     /// <summary>Cell alignment. Defaults to right for numbers, centre for booleans, left otherwise.</summary>
     [Parameter] public GridAlign? Align { get; set; }
@@ -63,9 +66,9 @@ public sealed class GridColumn<TItem> : ComponentBase, IDisposable
         if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("GridColumn needs a Key or a Property.");
 
         var widthChanged = _lastWidth != Width;
-        var visibleChanged = _lastVisible != Visible;
+        var visibleChanged = _lastHidden != Hidden;
         _lastWidth = Width;
-        _lastVisible = Visible;
+        _lastHidden = Hidden;
 
         if (_registered && key != ResolvedKey)
         {

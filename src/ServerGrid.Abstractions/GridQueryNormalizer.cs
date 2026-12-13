@@ -4,7 +4,7 @@ namespace ServerGrid;
 /// Validates queries against a schema and converts every value to the column's type. This is the security boundary:
 /// after normalisation a data source only ever sees known columns, permitted operations and typed values.
 /// </summary>
-public static class GridQueryNormalizer
+internal static class GridQueryNormalizer
 {
     public static GridQuery Normalize(GridQuery query, GridSchema schema, GridLimits limits)
     {

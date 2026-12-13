@@ -32,7 +32,7 @@ column, operator not allowed, bad value, limits) and malformed JSON (including `
   "columns": [
     {
       "key": "notional", "header": "Notional", "dataType": "number", "nullable": false,
-      "sortable": true, "filterable": true, "groupable": false, "quickSearch": false,
+      "sortable": true, "filterable": true, "groupable": false, "searchable": false,
       "aggFuncs": ["sum", "avg", "min", "max"], "format": "N2", "width": 150, "hidden": false
     },
     { "key": "side", "header": "Side", "dataType": "enum", "enumValues": ["Buy", "Sell"], "groupable": true, "...": "..." },
@@ -92,7 +92,7 @@ sent as strings; the server converts them to the column type. For `dateTime` col
 * `endRow` is exclusive. A block holds at most `limits.maxBlockSize` rows (default 1000, set per grid); a larger one
   is rejected (400) rather than cut short, because a short block reads as the last one. Both front ends size their
   blocks from the schema.
-* **Quick search.** By default `quickSearch` finds rows where any quick-searchable column (`quickSearch: true` in the
+* **Quick search.** By default `quickSearch` finds rows where any searchable column (`searchable: true` in the
   schema) contains the text, case-insensitive. A grid may define its own search instead (the sample finds trader
   names by trigram similarity); then no column is marked. `capabilities.quickSearch` says whether to offer the box.
   When the grid ranks matches and there is no `sort`, leaf rows come best match first.

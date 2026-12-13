@@ -4,8 +4,8 @@ namespace ServerGrid;
 
 /// <summary>
 /// Supplies rows, group rows and value lists for a grid, answering the whole <see cref="GridQuery"/>. The sources in
-/// ServerGrid.Linq, ServerGrid.EntityFrameworkCore and ServerGrid.Sql implement it; for a hand-written source,
-/// <c>GridAdapter&lt;T&gt;</c> (ServerGrid.Linq) is simpler: it splits the query into rows, groups and values.
+/// ServerGrid.Core, ServerGrid.EntityFrameworkCore and ServerGrid.Sql implement it; for a hand-written source,
+/// <c>GridAdapter&lt;T&gt;</c> (ServerGrid.Core) is simpler: it splits the query into rows, groups and values.
 /// </summary>
 /// <remarks>
 /// Queries reaching a data source through <see cref="GridDefinition"/> are already validated against the schema:
@@ -36,7 +36,7 @@ public interface IGridRowAccessor
 }
 
 /// <summary>Row accessor for rows that are dictionaries keyed by column key (typical for hand-written sources).</summary>
-public sealed class DictionaryRowAccessor : IGridRowAccessor
+internal sealed class DictionaryRowAccessor : IGridRowAccessor
 {
     public static DictionaryRowAccessor Instance { get; } = new();
 

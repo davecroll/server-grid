@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>Formats values for value-list searches the same way front ends display them.</summary>
 internal static class GridFormatting

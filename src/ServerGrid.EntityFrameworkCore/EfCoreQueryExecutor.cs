@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
-using ServerGrid.Linq;
 
 namespace ServerGrid.EntityFrameworkCore;
 
 /// <summary>Runs grid queries with EF Core's async APIs.</summary>
-public sealed class EfCoreQueryExecutor : IQueryExecutor
+internal sealed class EfCoreQueryExecutor : IQueryExecutor
 {
     public static EfCoreQueryExecutor Instance { get; } = new();
 

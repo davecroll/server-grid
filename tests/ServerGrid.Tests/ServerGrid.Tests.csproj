@@ -12,7 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ServerGrid.Abstractions/ServerGrid.Abstractions.csproj" />
-    <ProjectReference Include="../../src/ServerGrid.Linq/ServerGrid.Linq.csproj" />
+    <ProjectReference Include="../../src/ServerGrid.Core/ServerGrid.Core.csproj" />
     <ProjectReference Include="../../src/ServerGrid.EntityFrameworkCore/ServerGrid.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/ServerGrid.Sql/ServerGrid.Sql.csproj" />
     <ProjectReference Include="../../src/ServerGrid.AspNetCore/ServerGrid.AspNetCore.csproj" />

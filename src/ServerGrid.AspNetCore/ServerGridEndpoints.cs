@@ -12,7 +12,7 @@ namespace ServerGrid.AspNetCore;
 public sealed record GridSummary(string Id, string? Title);
 
 /// <summary>Marks endpoints mapped by <see cref="ServerGridEndpoints.MapServerGrids"/> (used by the OpenAPI transformers).</summary>
-public sealed class ServerGridEndpointMetadata
+internal sealed class ServerGridEndpointMetadata
 {
     public static ServerGridEndpointMetadata Instance { get; } = new();
     private ServerGridEndpointMetadata() { }
@@ -129,11 +129,11 @@ public static class ServerGridEndpoints
     /// <summary>Null when allowed, otherwise the 401/403 result.</summary>
     private static async Task<IResult?> AuthorizeAsync(HttpContext http, GridDefinition grid)
     {
-        if (grid.AuthorizationPolicy is null) return null;
+        if (!grid.RequiresAuthentication) return null;
         if (http.User.Identity?.IsAuthenticated != true) return Results.Challenge();
-        if (grid.AuthorizationPolicy.Length == 0) return null;
+        if (grid.AuthorizationPolicy is not { } policy) return null;
         var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
-        var result = await authorization.AuthorizeAsync(http.User, grid.AuthorizationPolicy);
+        var result = await authorization.AuthorizeAsync(http.User, policy);
         return result.Succeeded ? null : Results.Forbid();
     }
 

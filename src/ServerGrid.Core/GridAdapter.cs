@@ -1,4 +1,4 @@
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>
 /// Base class for a hand-written data source: a stored procedure, a REST API, a search engine, anything the built-in

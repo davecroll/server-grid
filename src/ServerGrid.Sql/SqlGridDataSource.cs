@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
-using ServerGrid.Linq;
 
 namespace ServerGrid.Sql;
 
@@ -13,7 +12,7 @@ namespace ServerGrid.Sql;
 /// group list at group levels). Semantics match the LINQ sources: blanks are null or empty text, text filters are
 /// case-insensitive, set filters are exact.
 /// </summary>
-public sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheControl
+internal sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheControl
 {
     private readonly GridColumnMap<T> _columns;
     private readonly Func<GridContext, CancellationToken, ValueTask<DbConnection>> _openConnection;
@@ -249,9 +248,9 @@ public sealed partial class SqlGridDataSource<T> : IGridDataSource, IGridCacheCo
 
         private string QuickSearch(string term)
         {
-            // The grid's own search replaces the default: "contains" on any quick-searchable column.
+            // The grid's own search replaces the default: "contains" on any searchable column.
             if (options.Search is { } search) return $"({Expand(search.Match, term)})";
-            var any = columns.QuickSearchColumns
+            var any = columns.SearchableColumns
                 .Select(c => Column(c.Key))
                 .Select(x => $"({x} IS NOT NULL AND {dialect.Like(x, "@searchPattern")})")
                 .ToList();

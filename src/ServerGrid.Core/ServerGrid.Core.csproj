@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>ServerGrid.Linq</RootNamespace>
-    <Description>LINQ data sources for ServerGrid: IQueryable push-down, in-memory grids, and a memory cache over any source.</Description>
+    <RootNamespace>ServerGrid</RootNamespace>
+    <Description>The grid builder and data sources for ServerGrid: IQueryable push-down, in-memory grids, adapters, and a memory cache over any source.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ServerGrid.Abstractions/ServerGrid.Abstractions.csproj" />

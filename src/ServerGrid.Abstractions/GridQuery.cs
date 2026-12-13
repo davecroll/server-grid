@@ -28,7 +28,7 @@ public sealed record GridQuery
     public GridFilter? Filter { get; init; }
 
     /// <summary>
-    /// Free text the grid searches for: by default "contains" on every quick-searchable column, or the grid's own
+    /// Free text the grid searches for: by default "contains" on every searchable column, or the grid's own
     /// search when it defines one. With no <see cref="Sort"/>, grids that rank matches return the best matches first.
     /// </summary>
     public string? QuickSearch { get; init; }

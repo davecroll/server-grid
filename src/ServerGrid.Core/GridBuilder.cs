@@ -3,7 +3,7 @@ using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>
 /// Base class for a grid over <typeparamref name="T"/>, one class per grid. Register with
@@ -44,9 +44,10 @@ public sealed class GridBuilder<T>
     private readonly List<(LambdaExpression Selector, GridColumnBuilder<T> Column)> _columns = [];
     private readonly List<Func<IGridDataSource, GridColumnMap<T>, IServiceProvider, IGridDataSource>> _decorators = [];
     // The source, whether a memory cache may load all of its rows, and how it searches.
-    private Func<GridColumnMap<T>, IServiceProvider, (IGridDataSource Source, bool Cacheable, SearchKind Search)>? _source;
+    private Func<GridColumnMap<T>, IServiceProvider, (IGridDataSource Source, bool CanLoadAll, SearchKind Search)>? _source;
     private LambdaExpression? _rowKey;
     private string? _title;
+    private bool _requiresAuthentication;
     private string? _policy;
     private Func<ClaimsPrincipal, IServiceProvider, string>? _partitionBy;
     private GridLimits _limits = GridLimits.Default;
@@ -98,7 +99,7 @@ public sealed class GridBuilder<T>
         {
             check?.Invoke(columns, services);
             return new QueryableGridDataSource<T>(columns, query, options);
-        }, cacheable: true, customSearch: options.Search is not null);
+        }, canLoadAll: true, customSearch: options.Search is not null);
     }
 
     /// <summary>Serves a fixed in-memory collection, used as is.</summary>
@@ -133,34 +134,34 @@ public sealed class GridBuilder<T>
     public GridBuilder<T> FromAdapter(GridAdapter<T> adapter) => Adapter(_ => adapter);
 
     /// <summary>
-    /// Serves flat rows from a function, for the simplest hand-written sources: no grouping, aggregation or value
+    /// Serves pages of rows from a function, for the simplest hand-written sources: no grouping, aggregation or value
     /// lists. The function sees <see cref="GridRowsRequest.QuickSearch"/> only when <paramref name="quickSearch"/> is
     /// true; <paramref name="canLoadAll"/> allows <c>WithMemoryCache()</c> (see <see cref="GridAdapter{T}.CanLoadAll"/>).
     /// </summary>
-    public GridBuilder<T> FromRows(
-        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> rows, bool quickSearch = false, bool canLoadAll = false) =>
-        Adapter(_ => new RowsAdapter(rows, quickSearch, canLoadAll));
+    public GridBuilder<T> FromPages(
+        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> pages, bool quickSearch = false, bool canLoadAll = false) =>
+        Adapter(_ => new PagesAdapter(pages, quickSearch, canLoadAll));
 
     /// <summary>
     /// Uses any <see cref="IGridDataSource"/>, which answers the whole <see cref="GridQuery"/> itself. Its rows must
     /// be <typeparamref name="T"/> instances. Most hand-written sources are simpler as a <see cref="GridAdapter{T}"/>.
-    /// Pass <paramref name="cacheable"/> when the source can return every row in one call (<c>EndRow =
+    /// Pass <paramref name="canLoadAll"/> when the source can return every row in one call (<c>EndRow =
     /// int.MaxValue</c>), which <c>WithMemoryCache()</c> needs.
     /// </summary>
-    public GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool cacheable = false)
+    public GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool canLoadAll = false)
     {
-        _source = (columns, services) => (factory(columns, services), cacheable, SearchKind.Source);
+        _source = (columns, services) => (factory(columns, services), canLoadAll, SearchKind.Source);
         return this;
     }
 
     /// <summary>For built-in database sources: <paramref name="customSearch"/> when the grid's own quick search replaces the default.</summary>
-    internal GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool cacheable, bool customSearch)
+    internal GridBuilder<T> FromSource(Func<GridColumnMap<T>, IServiceProvider, IGridDataSource> factory, bool canLoadAll, bool customSearch)
     {
-        _source = (columns, services) => (factory(columns, services), cacheable, customSearch ? SearchKind.Custom : SearchKind.Default);
+        _source = (columns, services) => (factory(columns, services), canLoadAll, customSearch ? SearchKind.Custom : SearchKind.Default);
         return this;
     }
 
-    /// <summary>How a source searches: the default "contains" on quick-searchable columns, the grid's own search, or its own logic.</summary>
+    /// <summary>How a source searches: the default "contains" on searchable columns, the grid's own search, or its own logic.</summary>
     private enum SearchKind { Default, Custom, Source }
 
     private GridBuilder<T> Adapter(Func<IServiceProvider, GridAdapter<T>> create)
@@ -180,13 +181,13 @@ public sealed class GridBuilder<T>
         return this;
     }
 
-    private sealed class RowsAdapter(
-        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> rows, bool quickSearch, bool canLoadAll) : GridAdapter<T>
+    private sealed class PagesAdapter(
+        Func<GridRowsRequest, GridContext, CancellationToken, ValueTask<GridPage<T>>> pages, bool quickSearch, bool canLoadAll) : GridAdapter<T>
     {
         public override GridCapabilities Capabilities => GridCapabilities.RowsOnly with { QuickSearch = quickSearch };
         public override bool CanLoadAll => canLoadAll;
         protected override ValueTask<GridPage<T>> GetRowsAsync(GridRowsRequest request, GridContext context, CancellationToken cancellationToken) =>
-            rows(request, context, cancellationToken);
+            pages(request, context, cancellationToken);
     }
 
     private static InMemoryGridOptions<T> Options(Action<InMemoryGridOptions<T>>? configure)
@@ -208,8 +209,14 @@ public sealed class GridBuilder<T>
 
     // ---- policies ----------------------------------------------------------------------------------
 
-    /// <summary>Requires an authenticated user, or a named authorization policy.</summary>
-    public GridBuilder<T> RequireAuthorization(string? policy = null) { _policy = policy ?? ""; return this; }
+    /// <summary>Requires a signed-in user and, when <paramref name="policy"/> is given, that the named policy allows them.</summary>
+    public GridBuilder<T> RequireAuthorization(string? policy = null)
+    {
+        if (policy is not null) ArgumentException.ThrowIfNullOrWhiteSpace(policy);
+        _requiresAuthentication = true;
+        _policy = policy;
+        return this;
+    }
 
     /// <summary>
     /// Splits caches by caller, e.g. per tenant when tenants' data lives apart. By default all callers share one
@@ -229,7 +236,7 @@ public sealed class GridBuilder<T>
     public GridDefinition Build(IServiceProvider services)
     {
         if (_columns.Count == 0) throw new InvalidOperationException($"Grid '{Id}' has no columns.");
-        if (_source is null) throw new InvalidOperationException($"Grid '{Id}' has no data source (FromQueryable, FromDbContext, FromSql, FromLoader, FromItems, FromAdapter, FromRows or FromSource).");
+        if (_source is null) throw new InvalidOperationException($"Grid '{Id}' has no data source (FromQueryable, FromDbContext, FromSql, FromLoader, FromItems, FromAdapter, FromPages or FromSource).");
 
         if (_rowKey is null) throw new InvalidOperationException($"Grid '{Id}' has no RowKey. Add .RowKey(t => t.Id): a unique column, used to identify rows and to page in a stable order.");
         var rowKey = GridKeys.FromExpression(_rowKey) ?? throw new InvalidOperationException($"Grid '{Id}': RowKey must be a member expression, e.g. t => t.Id.");
@@ -239,15 +246,15 @@ public sealed class GridBuilder<T>
         var map = new GridColumnMap<T>(linqColumns, rowKey);
         ValidateLinks(map);
 
-        var (source, cacheable, search) = _source(map, services);
+        var (source, canLoadAll, search) = _source(map, services);
         var sourceCache = source as IGridCacheControl; // decorators wrap it; invalidation must still reach it
         foreach (var decorate in _decorators) source = decorate(source, map, services);
 
         // Quick search: with the grid's own search the columns' "contains" no longer applies; with the default it needs
-        // a quick-searchable column; an adapter or custom source decides through its capabilities.
+        // a searchable column; an adapter or custom source decides through its capabilities.
         var capabilities = source.Capabilities;
         var columnSearch = capabilities.QuickSearch && search != SearchKind.Custom;
-        if (search == SearchKind.Default && !linqColumns.Any(c => c.Schema.QuickSearch && c.IsText))
+        if (search == SearchKind.Default && !linqColumns.Any(c => c.Schema.Searchable && c.IsText))
             capabilities = capabilities with { QuickSearch = false };
         var schema = new GridSchema
         {
@@ -258,7 +265,7 @@ public sealed class GridBuilder<T>
             {
                 Groupable = c.Schema.Groupable && capabilities.Grouping,
                 AggFuncs = capabilities.Aggregation ? c.Schema.AggFuncs : [],
-                QuickSearch = c.Schema.QuickSearch && columnSearch,
+                Searchable = c.Schema.Searchable && columnSearch,
             }).ToList(),
             Capabilities = capabilities,
             Limits = _limits,
@@ -273,8 +280,9 @@ public sealed class GridBuilder<T>
             RowAccessor = new LinqRowAccessor<T>(map),
             RowType = typeof(T),
             PartitionBy = _partitionBy,
+            RequiresAuthentication = _requiresAuthentication,
             AuthorizationPolicy = _policy,
-            CreateMemoryCache = cacheable ? options => InMemoryGridDataSource<T>.Over(source, map, options, sourceCache) : null,
+            CreateMemoryCache = canLoadAll ? options => InMemoryGridDataSource<T>.Over(source, map, options, sourceCache) : null,
         };
     }
 
@@ -324,7 +332,7 @@ public sealed class GridColumnBuilder<T>
     private bool _sortable = true;
     private bool _filterable = true;
     private bool _groupable;
-    private bool _quickSearch;
+    private bool _searchable;
     private bool _auxiliary;
     private string? _link;
     private GridAggFunc[] _aggFuncs = [];
@@ -335,7 +343,7 @@ public sealed class GridColumnBuilder<T>
         _clrType = clrType;
         _header = header;
         _dataType = InferType(Nullable.GetUnderlyingType(clrType) ?? clrType);
-        _quickSearch = _dataType == GridDataType.Text;
+        _searchable = _dataType == GridDataType.Text;
     }
 
     public string Key { get; }
@@ -353,8 +361,11 @@ public sealed class GridColumnBuilder<T>
     public GridColumnBuilder<T> Filterable(bool filterable = true) { _filterable = filterable; return this; }
     public GridColumnBuilder<T> Groupable(bool groupable = true) { _groupable = groupable; return this; }
 
-    /// <summary>Include in quick search. Defaults to true for text columns; ignored for non-text columns.</summary>
-    public GridColumnBuilder<T> QuickSearch(bool include = true) { _quickSearch = include; return this; }
+    /// <summary>
+    /// Searched by the default quick search, a case-insensitive "contains". Defaults to true for text columns; ignored
+    /// for other columns, and for grids with their own quick search.
+    /// </summary>
+    public GridColumnBuilder<T> Searchable(bool searchable = true) { _searchable = searchable; return this; }
 
     public GridColumnBuilder<T> Aggregations(params GridAggFunc[] funcs) { _aggFuncs = funcs; return this; }
 
@@ -379,7 +390,7 @@ public sealed class GridColumnBuilder<T>
     {
         _auxiliary = true;
         _hidden = true;
-        _sortable = _filterable = _groupable = _quickSearch = false;
+        _sortable = _filterable = _groupable = _searchable = false;
         _aggFuncs = [];
         return this;
     }
@@ -397,7 +408,7 @@ public sealed class GridColumnBuilder<T>
             Sortable = _sortable,
             Filterable = _filterable,
             Groupable = _groupable,
-            QuickSearch = _quickSearch && _dataType == GridDataType.Text && nonNullable == typeof(string),
+            Searchable = _searchable && _dataType == GridDataType.Text && nonNullable == typeof(string),
             AggFuncs = _aggFuncs,
             EnumValues = nonNullable.IsEnum ? Enum.GetNames(nonNullable) : null,
             Format = _format,

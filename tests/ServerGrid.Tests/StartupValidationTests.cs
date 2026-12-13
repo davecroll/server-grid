@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ServerGrid.EntityFrameworkCore;
-using ServerGrid.Linq;
 using ServerGridSample.Data;
 
 namespace ServerGrid.Tests;

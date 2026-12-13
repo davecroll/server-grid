@@ -1,5 +1,4 @@
 using System.Data.Common;
-using ServerGrid.Linq;
 
 namespace ServerGrid.Sql;
 
@@ -21,6 +20,6 @@ public static class SqlGridBuilderExtensions
     {
         var options = new SqlGridOptions();
         configure?.Invoke(options);
-        return grid.FromSource((columns, _) => new SqlGridDataSource<T>(columns, openConnection, sql, read, options), cacheable: true, customSearch: options.Search is not null);
+        return grid.FromSource((columns, _) => new SqlGridDataSource<T>(columns, openConnection, sql, read, options), canLoadAll: true, customSearch: options.Search is not null);
     }
 }

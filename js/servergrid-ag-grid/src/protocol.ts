@@ -52,7 +52,8 @@ export interface GridColumn {
   sortable?: boolean;
   filterable?: boolean;
   groupable?: boolean;
-  quickSearch?: boolean;
+  /** Searched by the default quick search (text columns). */
+  searchable?: boolean;
   aggFuncs?: GridAggFunc[];
   enumValues?: string[];
   /** .NET-style format: N<d>, F<d>, P<d>, D, or a date pattern using yyyy MM dd HH mm ss. */

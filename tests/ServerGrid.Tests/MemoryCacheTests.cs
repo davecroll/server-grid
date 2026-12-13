@@ -1,6 +1,5 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using ServerGrid.Linq;
 using ServerGrid.Sql;
 using ServerGridSample.Data;
 using ServerGridSample.Grids;
@@ -77,7 +76,7 @@ public class MemoryCacheTests
         Assert.Equal("/traders/{traderId}", schema.GetColumn("trader").Link);
         var traderId = schema.GetColumn("traderId");
         Assert.True(traderId.Auxiliary);
-        Assert.True(traderId is { Hidden: true, Sortable: false, Filterable: false, Groupable: false, QuickSearch: false });
+        Assert.True(traderId is { Hidden: true, Sortable: false, Filterable: false, Groupable: false, Searchable: false });
         Assert.Throws<GridQueryException>(() => GridQueryNormalizer.Normalize(new GridQuery { Sort = [new GridSort("traderId")] }, schema, GridLimits.Default));
     }
 }
@@ -126,7 +125,7 @@ public class CustomQuickSearchTests
     {
         var schema = Grid(kind).Schema;
         Assert.True(schema.Capabilities.QuickSearch);
-        Assert.All(schema.Columns, c => Assert.False(c.QuickSearch));
+        Assert.All(schema.Columns, c => Assert.False(c.Searchable));
     }
 
     [Fact]

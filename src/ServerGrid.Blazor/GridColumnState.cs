@@ -14,13 +14,13 @@ internal sealed class GridColumnState<TItem>(GridColumnSchema schema)
     public GridColumn<TItem>? Override { get; private set; }
 
     public string Key => Schema.Key;
-    public string Title => Override?.Title ?? Schema.Header ?? Schema.Key;
+    public string Header => Override?.Header ?? Schema.Header ?? Schema.Key;
     public string? Format => Override?.Format ?? Schema.Format;
     public GridDataType DataType => Schema.DataType;
     public bool Nullable => Schema.Nullable;
     public bool Sortable => Schema.Sortable;
     public bool Filterable => Schema.Filterable;
-    public bool Frozen => Override?.Frozen ?? Schema.Pinned == GridPinned.Left;
+    public bool Pinned => Override?.Pinned ?? Schema.Pinned == GridPinned.Left;
     public string? CssClass => Override?.CssClass;
     public RenderFragment<TItem>? CellTemplate => Override?.CellTemplate;
 
@@ -34,8 +34,8 @@ internal sealed class GridColumnState<TItem>(GridColumnSchema schema)
     public double WidthPx { get; set; } = DefaultWidth;
     public bool IsVisible { get; set; } = true;
 
-    /// <summary>Sticky left offset when frozen, recomputed on every render.</summary>
-    public double FrozenLeft { get; set; }
+    /// <summary>Sticky left offset when pinned, recomputed on every render.</summary>
+    public double PinnedLeft { get; set; }
 
     /// <summary>Attaches (or detaches, with null) an override and resets width and visibility to their defaults.</summary>
     public void Attach(GridColumn<TItem>? columnOverride)
@@ -47,7 +47,7 @@ internal sealed class GridColumnState<TItem>(GridColumnSchema schema)
 
     public void ResetWidth() => WidthPx = Math.Clamp(Override?.Width ?? Schema.Width ?? DefaultWidth, 40, 2000);
 
-    public void ResetVisibility() => IsVisible = Override?.Visible ?? !Schema.Hidden;
+    public void ResetVisibility() => IsVisible = !(Override?.Hidden ?? Schema.Hidden);
 
     public string FormatValue(object? value) => GridFormat.Format(value, Format);
 }

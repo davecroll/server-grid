@@ -4,6 +4,6 @@
     <Description>Raw SQL data source for ServerGrid over plain ADO.NET (no ORM): filtering, sorting, paging, grouping and value lists become SQL around your query.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../ServerGrid.Linq/ServerGrid.Linq.csproj" />
+    <ProjectReference Include="../ServerGrid.Core/ServerGrid.Core.csproj" />
   </ItemGroup>
 </Project>

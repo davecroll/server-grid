@@ -9,7 +9,7 @@
     <Project Path="src/ServerGrid.AspNetCore/ServerGrid.AspNetCore.csproj" />
     <Project Path="src/ServerGrid.Blazor/ServerGrid.Blazor.csproj" />
     <Project Path="src/ServerGrid.EntityFrameworkCore/ServerGrid.EntityFrameworkCore.csproj" />
-    <Project Path="src/ServerGrid.Linq/ServerGrid.Linq.csproj" />
+    <Project Path="src/ServerGrid.Core/ServerGrid.Core.csproj" />
     <Project Path="src/ServerGrid.Sql/ServerGrid.Sql.csproj" />
   </Folder>
   <Folder Name="/tests/">

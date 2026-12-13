@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 public enum StringMatchKind { Contains, StartsWith, EndsWith, Equals }
 

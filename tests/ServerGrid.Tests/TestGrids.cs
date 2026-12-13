@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using ServerGrid.Linq;
 using ServerGrid.Sql;
 using ServerGridSample.Data;
 using ServerGridSample.Grids;

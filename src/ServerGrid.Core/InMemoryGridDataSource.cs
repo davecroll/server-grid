@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>Settings for a grid served from memory.</summary>
 public class InMemoryGridOptions : GridCacheOptions
@@ -25,7 +25,7 @@ public sealed class InMemoryGridOptions<T> : InMemoryGridOptions
     internal GridSearch<T>? Search { get; private set; }
 
     /// <summary>
-    /// The grid's quick search, replacing the default ("contains" on every quick-searchable text column). The
+    /// The grid's quick search, replacing the default ("contains" on every searchable text column). The
     /// expressions are compiled and run in .NET. With <paramref name="rank"/>, a search the user has not sorted
     /// returns the best matches first.
     /// </summary>
@@ -47,7 +47,7 @@ public sealed class InMemoryGridOptions<T> : InMemoryGridOptions
 /// <see cref="RetryAfterFailure"/> later.
 /// </para>
 /// </summary>
-public sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheControl
+internal sealed class InMemoryGridDataSource<T> : IGridDataSource, IGridCacheControl
 {
     private readonly Func<GridContext, CancellationToken, Task<IReadOnlyList<T>>> _loader;
     private readonly InMemoryGridOptions _options;

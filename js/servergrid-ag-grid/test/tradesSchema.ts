@@ -1,6 +1,6 @@
 import type { GridColumn, GridSchema } from '../src';
 
-const base = { sortable: true, filterable: true, groupable: false, quickSearch: false, nullable: false } as const;
+const base = { sortable: true, filterable: true, groupable: false, searchable: false, nullable: false } as const;
 
 const col = (c: Partial<GridColumn> & Pick<GridColumn, 'key' | 'dataType'>): GridColumn => ({ ...base, header: c.key, ...c });
 
@@ -14,12 +14,12 @@ export const tradesSchema: GridSchema = {
     col({ key: 'id', header: 'Trade #', dataType: 'number', pinned: 'left', format: 'D', width: 110 }),
     col({ key: 'tradeDate', header: 'Trade Date', dataType: 'date', groupable: true, format: 'yyyy-MM-dd' }),
     col({ key: 'bookedAt', header: 'Booked At', dataType: 'dateTime', format: 'yyyy-MM-dd HH:mm' }),
-    col({ key: 'trader', dataType: 'text', groupable: true, quickSearch: true, link: '/traders/{traderId}' }),
-    col({ key: 'desk', dataType: 'text', groupable: true, quickSearch: true }),
+    col({ key: 'trader', dataType: 'text', groupable: true, searchable: true, link: '/traders/{traderId}' }),
+    col({ key: 'desk', dataType: 'text', groupable: true, searchable: true }),
     col({ key: 'region', dataType: 'text', groupable: true }),
-    col({ key: 'counterparty', dataType: 'text', groupable: true, quickSearch: true }),
-    col({ key: 'ticker', dataType: 'text', groupable: true, quickSearch: true }),
-    col({ key: 'instrument', dataType: 'text', quickSearch: true }),
+    col({ key: 'counterparty', dataType: 'text', groupable: true, searchable: true }),
+    col({ key: 'ticker', dataType: 'text', groupable: true, searchable: true }),
+    col({ key: 'instrument', dataType: 'text', searchable: true }),
     col({ key: 'currency', dataType: 'text', groupable: true }),
     col({ key: 'side', dataType: 'enum', enumValues: ['Buy', 'Sell'], groupable: true }),
     col({

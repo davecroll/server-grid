@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Reflection;
 
-namespace ServerGrid.Linq;
+namespace ServerGrid;
 
 /// <summary>
 /// A column of a LINQ-backed grid: its schema plus how to read the value from <typeparamref name="T"/> as an
@@ -118,11 +118,11 @@ public sealed class GridColumnMap<T>
 
     public bool Contains(string key) => _byKey.ContainsKey(key);
 
-    public IEnumerable<LinqGridColumn<T>> QuickSearchColumns => Columns.Where(c => c.Schema.QuickSearch && c.IsText);
+    public IEnumerable<LinqGridColumn<T>> SearchableColumns => Columns.Where(c => c.Schema.Searchable && c.IsText);
 }
 
 /// <summary>Reads cell values from <typeparamref name="T"/> rows via compiled getters.</summary>
-public sealed class LinqRowAccessor<T>(GridColumnMap<T> columns) : IGridRowAccessor
+internal sealed class LinqRowAccessor<T>(GridColumnMap<T> columns) : IGridRowAccessor
 {
     public object? GetValue(object row, string columnKey) => columns[columnKey].Getter((T)row);
 }

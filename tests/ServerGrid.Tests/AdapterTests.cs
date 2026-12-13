@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using ServerGrid.Linq;
 using ServerGridSample.Data;
 
 namespace ServerGrid.Tests;
@@ -129,7 +128,7 @@ public class AdapterTests
         // Rejected before the adapter runs.
         await Assert.ThrowsAsync<GridQueryException>(() => grid.Rows(new GridQuery { GroupBy = ["desk"] }));
         await Assert.ThrowsAsync<GridQueryException>(async () => await grid.GetValuesAsync(new GridValuesQuery { Column = "desk" }, grid.Context()));
-        var noSearch = TestGrids.Build("rows", g => g.FromRows((_, _, _) => ValueTask.FromResult(new GridPage<Trade>([]))));
+        var noSearch = TestGrids.Build("rows", g => g.FromPages((_, _, _) => ValueTask.FromResult(new GridPage<Trade>([]))));
         await Assert.ThrowsAsync<GridQueryException>(() => noSearch.Rows(new GridQuery { QuickSearch = "x" }));
     }
 
@@ -188,8 +187,8 @@ public class AdapterTests
     [Fact]
     public void Declarations_are_checked_when_the_grid_is_built()
     {
-        Assert.Contains("GetGroupsAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.FlatOnly with { Grouping = true }))).Message);
-        Assert.Contains("GetValuesAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.FlatOnly))).Message);
+        Assert.Contains("GetGroupsAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.RowsOnly with { Grouping = true }))).Message);
+        Assert.Contains("GetValuesAsync", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.RowsOnly with { ValueLists = true }))).Message);
         Assert.Contains("without grouping", Assert.Throws<InvalidOperationException>(() => Grid(new DeclaresTooMuch(GridCapabilities.RowsOnly with { Aggregation = true }))).Message);
 
         var shared = new TradeApiAdapter();

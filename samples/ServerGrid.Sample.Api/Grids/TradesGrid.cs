@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ServerGrid;
 using ServerGrid.EntityFrameworkCore;
-using ServerGrid.Linq;
 using ServerGridSample.Data;
 
 namespace ServerGridSample.Grids;
@@ -51,5 +50,5 @@ public static class TradeColumns
         .Column(t => t.IsSettled, c => c.Header("Settled").Width(90).Groupable())
         .Column(t => t.Commission, c => c.Width(120).Format("N2").Aggregations(GridAggFunc.Sum, GridAggFunc.Avg, GridAggFunc.Min, GridAggFunc.Max))
         // Free text: filterable, but left out of quick search so searches stay on the short, indexed columns.
-        .Column(t => t.Notes, c => c.Width(160).QuickSearch(false));
+        .Column(t => t.Notes, c => c.Width(160).Searchable(false));
 }

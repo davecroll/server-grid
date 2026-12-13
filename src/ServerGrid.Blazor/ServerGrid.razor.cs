@@ -156,7 +156,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private bool _hasRendered;
 
     internal IReadOnlyList<GridColumnState<TItem>> Columns => _columns;
-    private IEnumerable<GridColumnState<TItem>> VisibleColumns => Authorized ? _columns.Where(c => c.IsVisible).OrderBy(c => c.Frozen ? 0 : 1) : [];
+    private IEnumerable<GridColumnState<TItem>> VisibleColumns => Authorized ? _columns.Where(c => c.IsVisible).OrderBy(c => c.Pinned ? 0 : 1) : [];
     private int VisibleColumnCount => _columns.Count(c => c.IsVisible);
     private double TableWidth => VisibleColumns.Sum(c => c.WidthPx);
     private bool HasActiveFilters => _filters.Count > 0 || _quickSearch is not null;
@@ -165,7 +165,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private bool CanQuickSearch => Authorized && (_definition?.Schema.Capabilities.QuickSearch ?? false);
 
     /// <summary>Whether the user may see this grid. Until then not even its columns are shown.</summary>
-    private bool Authorized => _definition is { AuthorizationPolicy: null } || _context is not null;
+    private bool Authorized => _definition is { RequiresAuthentication: false } || _context is not null;
     private ILogger Logger => _logger ??= LoggerFactory.CreateLogger("ServerGrid.Blazor");
     private ILogger? _logger;
     private bool HasValueLists => _definition?.Schema.Capabilities.ValueLists ?? false;
@@ -280,8 +280,8 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         var left = 0.0;
         foreach (var column in visible)
         {
-            if (!column.Frozen) break;
-            column.FrozenLeft = left;
+            if (!column.Pinned) break;
+            column.PinnedLeft = left;
             left += column.WidthPx;
         }
         return visible;
@@ -615,11 +615,11 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         var user = AuthenticationState is null
             ? new ClaimsPrincipal(new ClaimsIdentity())
             : (await AuthenticationState).User;
-        if (definition.AuthorizationPolicy is { } policy)
+        if (definition.RequiresAuthentication)
         {
             if (user.Identity?.IsAuthenticated != true)
                 throw new UnauthorizedAccessException("Sign in to see this grid.");
-            if (policy.Length > 0)
+            if (definition.AuthorizationPolicy is { } policy)
             {
                 var authorization = Services.GetService<IAuthorizationService>()
                     ?? throw new InvalidOperationException($"Grid '{definition.Id}' requires the '{policy}' policy, but authorization is not registered (services.AddAuthorization()).");
@@ -943,9 +943,9 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private static string Px(double value) => value.ToString("0.##", CultureInfo.InvariantCulture) + "px";
 
     private static string HeaderStyle(GridColumnState<TItem> column) =>
-        "width:" + Px(column.WidthPx) + (column.Frozen ? ";left:" + Px(column.FrozenLeft) : "");
+        "width:" + Px(column.WidthPx) + (column.Pinned ? ";left:" + Px(column.PinnedLeft) : "");
 
-    private static string? FrozenStyle(GridColumnState<TItem> column) => column.Frozen ? "left:" + Px(column.FrozenLeft) : null;
+    private static string? PinnedStyle(GridColumnState<TItem> column) => column.Pinned ? "left:" + Px(column.PinnedLeft) : null;
 
     private static string AlignClass(GridColumnState<TItem> column) => column.Align switch
     {
