@@ -10,3 +10,4 @@ export {
 } from './useServerGrid';
 export { mergeGridOptions, type ServerGridOptions, type ServerGridOwnedOption } from './mergeGridOptions';
 export { describeError, ServerGrid, type ServerGridProps } from './ServerGrid';
+export type { GridLink, RenderLink } from './LinkCell';

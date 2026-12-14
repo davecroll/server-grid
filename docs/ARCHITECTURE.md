@@ -496,6 +496,8 @@ are then the same with or without the cache, and searches don't fill the cache w
 `traderId` column: it is in every row sent to clients but is hidden, and cannot be sorted, filtered, grouped or
 searched. Both front ends fill the template from the row (URL-encoded) and render an anchor; group rows are plain
 text. `Link("/traders/{id}")` uses existing columns only. Every placeholder is checked against the columns at build.
+In React, `renderLink` swaps the anchor for the router's link component (`LinkCell` calls it, reading the latest
+function at render, so an inline one does not rebuild the columns); the plain-JS `LinkCellRenderer` is the default.
 
 ## ServerGrid.EntityFrameworkCore
 

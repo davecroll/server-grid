@@ -1,7 +1,7 @@
 'use client';
 
 import { AgGridReact } from 'ag-grid-react';
-import type { CSSProperties, ReactNode } from 'react';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { isServerGridError } from '../client';
 import { capabilitiesOf } from '../protocol';
 import { useServerGrid, type UseServerGridOptions, type UseServerGridResult } from './useServerGrid';
@@ -11,6 +11,8 @@ export interface ServerGridProps extends UseServerGridOptions {
   title?: ReactNode;
   /** Height of the whole component (toolbar + grid). Default 600. Use '100%' inside a sized flex parent. */
   height?: number | string;
+  /** Placeholder of the quick-search box. Default 'Search…'. */
+  searchPlaceholder?: string;
   /** Show the toolbar (title, quick search, status, clear filters). Default true. */
   toolbar?: boolean;
   /** Extra toolbar content rendered at the right end, e.g. links or buttons. */
@@ -63,14 +65,22 @@ const styles = {
   } satisfies CSSProperties,
 };
 
-const countFormat = new Intl.NumberFormat('en-US');
-
 /** A ready-made AG Grid (Server-Side Row Model) over a ServerGrid API endpoint, with a small toolbar. */
 export function ServerGrid(props: ServerGridProps) {
-  const { title, height = 600, toolbar = true, toolbarContent, className, style, ...hookOptions } = props;
+  const {
+    title,
+    height = 600,
+    searchPlaceholder = 'Search…',
+    toolbar = true,
+    toolbarContent,
+    className,
+    style,
+    ...hookOptions
+  } = props;
   const grid = useServerGrid(hookOptions);
   const { schema, error, loading, gridProps, quickSearch, setQuickSearch, rowCount, filterActive, clearFilters } = grid;
 
+  const countFormat = useMemo(() => new Intl.NumberFormat(hookOptions.locale ?? 'en-US'), [hookOptions.locale]);
   const quickSearchEnabled = schema ? capabilitiesOf(schema).quickSearch : false;
   const schemaFailed = !schema && !loading;
 
@@ -97,7 +107,7 @@ export function ServerGrid(props: ServerGridProps) {
             <input
               className="sg-search"
               type="search"
-              placeholder="Search…"
+              placeholder={searchPlaceholder}
               aria-label="Quick search"
               value={quickSearch}
               onChange={(e) => setQuickSearch(e.target.value)}

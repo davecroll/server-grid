@@ -203,8 +203,11 @@ and `cacheBlockSize` is capped at the grid's limit. With the `useServerGrid` hoo
 `<AgGridReact {...gridProps} />`, and pass options through `gridOptions` too: a prop after the spread replaces the
 hook's. `onError(error, context)` reports failures, with `context.kind` of `'schema'`, `'rows'` or `'values'`.
 
-Link columns use `LinkCellRenderer` (a plain anchor with the `sg-link` class); override `cellRenderer` to use your
-router's link component instead.
+Link columns render plain anchors with the `sg-link` class. To navigate client-side, pass `renderLink`, which is
+given the `href`, `className` and text of each link: `renderLink={(link) => <Link {...link} />}` with Next.js, or
+`({ href, ...rest }) => <Link to={href} {...rest} />` with React Router. `locale` sets the number formatting of cells
+and the row count (default `en-US`, so server and browser render the same), and `searchPlaceholder` the search box's
+placeholder.
 
 Blazor (Interactive Server):
 

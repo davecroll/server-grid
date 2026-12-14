@@ -2,12 +2,14 @@
 
 import type { ColDef, FilterChangedEvent, GridApi, GridOptions, GridReadyEvent, SideBarDef } from 'ag-grid-community';
 import { themeQuartz } from 'ag-grid-community';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CustomCellRendererProps } from 'ag-grid-react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createServerGridClient, type ServerGridClient, type ServerGridClientOptions } from '../client';
 import { toColumnDefs } from '../columns';
 import { createServerSideDatasource } from '../datasource';
 import { capabilitiesOf, limitsOf, type GridQuery, type GridSchema } from '../protocol';
 import { createGetRowId, getGroupChildCount } from '../rows';
+import { LinkCell, type RenderLink } from './LinkCell';
 import { mergeGridOptions, type ServerGridOptions } from './mergeGridOptions';
 
 /** What failed: the schema, a block of rows (with its query) or a set filter's value list (with its column). */
@@ -26,6 +28,13 @@ export interface UseServerGridOptions {
   columnOverrides?: Record<string, Partial<ColDef>>;
   fetch?: typeof fetch;
   headers?: ServerGridClientOptions['headers'];
+  /**
+   * Renders link columns' anchors, e.g. `(link) => <Link {...link} />` for client-side navigation with the router's
+   * link component. Without it, links are plain anchors (`LinkCellRenderer`).
+   */
+  renderLink?: RenderLink;
+  /** Locale for number formats in cells and the row count. Default 'en-US' (the same on the server and in the browser). */
+  locale?: string;
   /** Quick-search debounce. Default 300 ms. */
   quickSearchDebounceMs?: number;
   /**
@@ -70,15 +79,20 @@ export interface UseServerGridResult {
 
 const DEFAULT_COL_DEF: ColDef = { minWidth: 80, resizable: true };
 
+const defaultRenderLink: RenderLink = ({ href, className, children }) =>
+  createElement('a', { href, className }, children);
+
 export function useServerGrid(options: UseServerGridOptions): UseServerGridResult {
   const {
     gridId,
     baseUrl = '/api/grids',
     initialSchema,
     columnOverrides,
+    locale,
     quickSearchDebounceMs = 300,
     gridOptions,
   } = options;
+  const hasRenderLink = !!options.renderLink;
 
   // Latest callbacks/headers without recreating the client or datasource.
   const latest = useRef(options);
@@ -175,6 +189,13 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
     });
   }, [client, gridId, schema, getQuickSearch]);
 
+  // Reads the latest renderLink when a cell renders, so an inline function does not rebuild the columns.
+  const linkCellRenderer = useMemo(() => {
+    if (!hasRenderLink) return undefined;
+    const renderLink: RenderLink = (link) => (latest.current.renderLink ?? defaultRenderLink)(link);
+    return (props: CustomCellRendererProps & { linkTemplate: string }) => createElement(LinkCell, { ...props, renderLink });
+  }, [hasRenderLink]);
+
   const columnDefs = useMemo(
     () =>
       schema
@@ -182,11 +203,13 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
             client,
             gridId,
             getQuickSearch,
+            locale,
+            linkCellRenderer,
             overrides: columnOverrides,
             onValuesError: (error, column) => latest.current.onError?.(error, { kind: 'values', gridId, column }),
           })
         : [],
-    [schema, client, gridId, getQuickSearch, columnOverrides],
+    [schema, client, gridId, getQuickSearch, locale, linkCellRenderer, columnOverrides],
   );
 
   const caps = schema ? capabilitiesOf(schema) : undefined;

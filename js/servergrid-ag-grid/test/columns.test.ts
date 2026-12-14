@@ -122,6 +122,13 @@ describe('toColumnDefs', () => {
     expect(defs.find((d) => d.colId === 'desk')!.cellRenderer).toBeUndefined();
   });
 
+  it('renders link columns with the link cell renderer it is given', () => {
+    const Renderer = () => null;
+    const trader = toColumnDefs(tradesSchema, { linkCellRenderer: Renderer }).find((d) => d.colId === 'trader')!;
+    expect(trader.cellRenderer).toBe(Renderer);
+    expect(trader.cellRendererParams).toEqual({ linkTemplate: '/traders/{traderId}' });
+  });
+
   it('fills link templates from row data, URL-encoded', () => {
     expect(fillLink('/traders/{traderId}', { traderId: 42 })).toBe('/traders/42');
     expect(fillLink('/x/{a}/{b}', { a: 'a b', b: 'c/d' })).toBe('/x/a%20b/c%2Fd');

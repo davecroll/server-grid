@@ -24,6 +24,11 @@ export interface ToColumnDefsOptions {
   overrides?: Record<string, Partial<ColDef>>;
   /** Locale for number formats (default 'en-US'). */
   locale?: string;
+  /**
+   * Cell renderer for link columns, given `linkTemplate` in its params (fill it with `fillLink`). Default
+   * `LinkCellRenderer`, a plain anchor.
+   */
+  linkCellRenderer?: ColDef['cellRenderer'];
   /** Max values requested for a set filter. Default 2000. */
   valuesLimit?: number;
   /**
@@ -143,7 +148,7 @@ export function toColumnDef(schema: GridSchema, column: GridColumn, options: ToC
   if (column.pinned) def.pinned = column.pinned;
   if (formatter) def.valueFormatter = (params: ValueFormatterParams) => formatter(params.value);
   if (column.link) {
-    def.cellRenderer = LinkCellRenderer;
+    def.cellRenderer = options.linkCellRenderer ?? LinkCellRenderer;
     def.cellRendererParams = { linkTemplate: column.link };
   }
   if (column.groupable && caps.grouping) def.enableRowGroup = true;

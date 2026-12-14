@@ -1,6 +1,7 @@
 'use client';
 
 import type { ColDef, ICellRendererParams } from 'ag-grid-community';
+import Link from 'next/link';
 import type { GridSchema } from '@servergrid/ag-grid';
 import { registerServerGridModules, ServerGrid } from '@servergrid/ag-grid/react';
 
@@ -24,5 +25,14 @@ const columnOverrides: Record<string, Partial<ColDef>> = {
 };
 
 export function GridView({ gridId, initialSchema }: { gridId: string; initialSchema: GridSchema }) {
-  return <ServerGrid gridId={gridId} initialSchema={initialSchema} columnOverrides={columnOverrides} height="100%" />;
+  return (
+    <ServerGrid
+      gridId={gridId}
+      initialSchema={initialSchema}
+      columnOverrides={columnOverrides}
+      // Trader links navigate client-side through Next's router instead of reloading the page.
+      renderLink={(link) => <Link {...link} />}
+      height="100%"
+    />
+  );
 }
