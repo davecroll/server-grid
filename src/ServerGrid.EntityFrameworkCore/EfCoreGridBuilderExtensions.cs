@@ -40,7 +40,7 @@ public static class EfCoreGridBuilderExtensions
                     $"Grid '{grid.Id}' reads from {typeof(TDb).Name}, which has no IDbContextFactory<{typeof(TDb).Name}>. " +
                     $"Register one with services.AddDbContextFactory<{typeof(TDb).Name}>(...) or AddPooledDbContextFactory: " +
                     "a grid runs several queries at once, which one DbContext cannot.");
-            if (QueryableGridDataSource<T>.WhyNotProjectable(columns) is { } reason)
+            if (QueryableGridDataSource<T>.WhyNotProjectable(columns, LoadedThroughNavigations<TDb>(services)) is { } reason)
                 throw new InvalidOperationException($"Grid '{grid.Id}': {reason}. Otherwise EF would not load it and the column would show blanks.");
         });
 
@@ -63,4 +63,23 @@ public static class EfCoreGridBuilderExtensions
         options.StringMatcher = new LikeStringMatcher(caseInsensitiveLike);
         return options;
     }
+
+    /// <summary>
+    /// The types EF loads only when a query asks for them: entity types (and collections of them), but not owned or
+    /// complex types, which come with their row. Without a factory to read the model from, any object counts.
+    /// </summary>
+    private static Func<Type, bool> LoadedThroughNavigations<TDb>(IServiceProvider services) where TDb : DbContext
+    {
+        if (services.GetService<IDbContextFactory<TDb>>() is not { } factory)
+            return type => !type.IsValueType && type != typeof(string);
+        using var db = factory.CreateDbContext();
+        var entities = db.Model.GetEntityTypes().Where(e => !e.IsOwned()).Select(e => e.ClrType).ToHashSet();
+        return type => entities.Contains(type) || ElementType(type) is { } element && entities.Contains(element);
+    }
+
+    private static Type? ElementType(Type type) =>
+        type == typeof(string) ? null
+        : type.IsArray ? type.GetElementType()
+        : type.GetInterfaces().Append(type)
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
 }

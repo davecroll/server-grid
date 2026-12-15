@@ -199,11 +199,12 @@ internal sealed class QueryableGridDataSource<T> : IGridDataSource, IGridCacheCo
     /// <summary>
     /// Why rows cannot be projected to load the related objects the columns read through, or null when they can (or
     /// no column needs it). Without the projection, a query provider that does not load navigations by itself (EF
-    /// Core) would leave those columns blank.
+    /// Core) would leave those columns blank. <paramref name="related"/> says which types are loaded only that way
+    /// (EF: entity types, but not owned or complex types, which come with their row).
     /// </summary>
-    internal static string? WhyNotProjectable(GridColumnMap<T> columns)
+    internal static string? WhyNotProjectable(GridColumnMap<T> columns, Func<Type, bool> related)
     {
-        var through = columns.Columns.FirstOrDefault(c => c.ReadsThroughNavigation);
+        var through = columns.Columns.FirstOrDefault(c => c.ReadsThrough(related));
         if (through is null) return null;
         if (typeof(T).GetConstructor(Type.EmptyTypes) is null)
             return $"column '{through.Key}' reads a related object, which is loaded by projecting into a new {typeof(T).Name}, but {typeof(T).Name} has no parameterless constructor";

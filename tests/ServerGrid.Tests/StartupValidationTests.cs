@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using ServerGrid.EntityFrameworkCore;
@@ -72,7 +73,7 @@ public class StartupValidationTests
     {
         // EF loads t.Trader only through a projection into a new row; a positional record can't be projected that
         // way, and the trader column would silently show blanks.
-        var services = new ServiceCollection().AddDbContextFactory<TradesDb>().BuildServiceProvider();
+        var services = new ServiceCollection().AddDbContextFactory<TradesDb>(o => o.UseSqlite("Data Source=:memory:")).BuildServiceProvider();
         var builder = new GridBuilder<TradeView>("view").RowKey(t => t.Id).Column(t => t.Id).Column("trader", t => t.Trader.Name)
             .FromDbContext<TradeView, TradesDb>(db => db.Trades.Select(t => new TradeView(t.Id, t.Trader)));
         var error = Assert.Throws<InvalidOperationException>(() => builder.Build(services));

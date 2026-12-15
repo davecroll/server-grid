@@ -528,9 +528,15 @@ classDiagram
 
 `FromDbContext` creates a short-lived `DbContext` for each call from `IDbContextFactory<TDb>`, which is required (the
 grid fails at startup without one): a grid runs blocks, counts and value lists at once, which one context cannot. It
-uses `AsNoTracking`, EF's async APIs, and LIKE with escaped wildcards for case-insensitive text matching:
-`lower(col) LIKE lower(p)` by default, or the provider's own case-insensitive LIKE with
+uses `AsNoTrackingWithIdentityResolution`, EF's async APIs, and LIKE with escaped wildcards for case-insensitive text
+matching: `lower(col) LIKE lower(p)` by default, or the provider's own case-insensitive LIKE with
 `options.UseLike((s, p, e) => EF.Functions.ILike(s, p, e))` (Npgsql).
+
+EF loads a navigation (`t.Trader`) only when the query asks for it, so rows are projected into a new row
+(`new Trade { Id = x.Id, Trader = x.Trader, ... }`) assigning the members the columns read. That needs a parameterless
+constructor and settable members; a grid with a column read through a navigation fails at startup without them. Which
+members are navigations comes from the context's model: owned and complex types come with their row, so columns
+read through them (`c => c.Address.City`) work on entities EF builds through a constructor or with private setters.
 
 ## ServerGrid.Sql
 

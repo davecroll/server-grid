@@ -40,19 +40,29 @@ public sealed class LinqGridColumn<T>
     internal IReadOnlyList<MemberInfo> RootMembers => _rootMembers ??= RootMemberCollector.Collect(Selector);
     private IReadOnlyList<MemberInfo>? _rootMembers;
 
-    /// <summary>Whether the selector reads a member of a related object (<c>t.Trader.Name</c>), i.e. a navigation in EF.</summary>
-    internal bool ReadsThroughNavigation => new NavigationFinder(Selector.Parameters[0]).Find(Selector.Body);
+    /// <summary>
+    /// Whether the selector reads a member of an object of a type <paramref name="related"/> accepts, reached from the
+    /// row (<c>t.Trader.Name</c> reads through <c>Trader</c>): in EF, whether it reads through a navigation.
+    /// </summary>
+    internal bool ReadsThrough(Func<Type, bool> related) => new RelatedReadFinder(Selector.Parameters[0], related).Find(Selector.Body);
 
-    private sealed class NavigationFinder(ParameterExpression parameter) : ExpressionVisitor
+    private sealed class RelatedReadFinder(ParameterExpression parameter, Func<Type, bool> related) : ExpressionVisitor
     {
         private bool _found;
         public bool Find(Expression body) { Visit(body); return _found; }
 
         protected override Expression VisitMember(MemberExpression node)
         {
-            if (node.Expression is MemberExpression { Expression: var root } inner && root == parameter && !inner.Type.IsValueType && inner.Type != typeof(string))
+            if (node.Expression is MemberExpression inner && related(inner.Type) && RootOf(inner) == parameter)
                 _found = true;
             return base.VisitMember(node);
+        }
+
+        private static Expression? RootOf(MemberExpression member)
+        {
+            Expression? node = member;
+            while (node is MemberExpression m) node = m.Expression;
+            return node;
         }
     }
 
