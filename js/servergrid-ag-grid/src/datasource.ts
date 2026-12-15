@@ -1,7 +1,7 @@
 import type { IServerSideDatasource, IServerSideGetRowsParams } from 'ag-grid-community';
 import type { ServerGridClient } from './client';
 import { toGridQuery } from './mapping';
-import { capabilitiesOf, limitsOf, type GridQuery, type GridRowsResult, type GridSchema } from './protocol';
+import { allOf, capabilitiesOf, limitsOf, type GridFilter, type GridQuery, type GridRowsResult, type GridSchema } from './protocol';
 import { toGroupRowData } from './rows';
 
 export interface RowsLoadedEvent {
@@ -19,6 +19,11 @@ export interface ServerSideDatasourceOptions {
   schema: GridSchema;
   /** Current quick-search text (read on every request). Ignored if the grid does not support quick search. */
   getQuickSearch?: () => string | null | undefined;
+  /**
+   * Filter set outside the grid, e.g. by the page's own controls (read on every request). It is ANDed with the grid's
+   * column filters, so it narrows what they show, and it uses schema columns like any other filter.
+   */
+  getExternalFilter?: () => GridFilter | null | undefined;
   /** Called after every successful block load. */
   onRowsLoaded?: (event: RowsLoadedEvent) => void;
   /** Called when a block fails to load (not for aborted requests). */
@@ -57,6 +62,8 @@ export function createServerSideDatasource(options: ServerSideDatasourceOptions)
     if (destroyed) return;
     const quickSearch = capabilities.quickSearch ? options.getQuickSearch?.() : undefined;
     let query = toGridQuery(params.request, { quickSearch, maxBlockSize });
+    const external = options.getExternalFilter?.();
+    if (external) query.filter = allOf([external, query.filter]);
     if (options.transformQuery) query = options.transformQuery(query);
 
     const key = viewKey(query);

@@ -31,7 +31,8 @@ public static class EfCoreGridBuilderExtensions
             return new QuerySource<T>(query(db, ctx).AsNoTrackingWithIdentityResolution(), db);
         }, options =>
         {
-            options.UseEntityFrameworkCore();
+            options.Executor = EfCoreQueryExecutor.Instance;
+            options.StringMatcher = LikeStringMatcher.Default;
             configure?.Invoke(options);
         }, check: (columns, services) =>
         {
@@ -43,14 +44,6 @@ public static class EfCoreGridBuilderExtensions
             if (QueryableGridDataSource<T>.WhyNotProjectable(columns, LoadedThroughNavigations<TDb>(services)) is { } reason)
                 throw new InvalidOperationException($"Grid '{grid.Id}': {reason}. Otherwise EF would not load it and the column would show blanks.");
         });
-
-    /// <summary>Async EF Core execution and LIKE-based case-insensitive matching for a queryable grid.</summary>
-    public static QueryableGridOptions UseEntityFrameworkCore(this QueryableGridOptions options, LikeStringMatcher? matcher = null)
-    {
-        options.Executor = EfCoreQueryExecutor.Instance;
-        options.StringMatcher = matcher ?? LikeStringMatcher.Default;
-        return options;
-    }
 
     /// <summary>
     /// Matches text with the provider's own case-insensitive LIKE instead of <c>lower(col) LIKE lower(pattern)</c>,

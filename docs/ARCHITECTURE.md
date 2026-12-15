@@ -38,7 +38,7 @@ Dependency rules:
   protocol, the `IGridDataSource` contract and the per-grid registry. Everything else depends on it.
 * **Hosts never depend on data access.** `AspNetCore` and `Blazor` only see `GridDefinition` + `IGridDataSource`;
   they work equally with LINQ sources, hand-written SQL sources, or anything else.
-* **Data access never depends on hosts.** `Linq`, `EntityFrameworkCore` and `Sql` know nothing about HTTP or Blazor.
+* **Data access never depends on hosts.** `Core`, `EntityFrameworkCore` and `Sql` know nothing about HTTP or Blazor.
   `Sql` uses only `System.Data.Common` (any ADO.NET provider), not an ORM.
 * **The JS package depends only on the protocol** (mirrored TypeScript types). Contract fixtures in
   `contracts/fixtures/` are asserted by both test suites so the two sides cannot drift.
@@ -129,7 +129,7 @@ classDiagram
         +GridDataType DataType
         +Type? ClrType
         +bool Nullable
-        +bool Sortable / Filterable / Groupable / QuickSearch
+        +bool Sortable / Filterable / Groupable / Searchable
         +IReadOnlyList~GridAggFunc~ AggFuncs
         +IReadOnlyList~string~? EnumValues
         +string? Format
@@ -285,12 +285,13 @@ classDiagram
         +Decorate(Func)
         +RequireAuthorization(string?)
         +PartitionBy(Func)
+        +Limits(GridLimits)
         +Build(IServiceProvider) GridDefinition
     }
     class GridColumnBuilder~T~ {
         +Header() DataType() Format() Width()
         +Hidden() Pinned() Sortable() Filterable()
-        +Groupable() QuickSearch() Aggregations()
+        +Groupable() Searchable() Aggregations()
         +LinkTo(Expression value, string template)
         +Link(string template)
     }
@@ -319,7 +320,7 @@ classDiagram
 
     class GridColumnMap~T~ {
         +IReadOnlyList~LinqGridColumn~T~~ Columns
-        +LinqGridColumn~T~? RowKey
+        +LinqGridColumn~T~ RowKey
         +SearchableColumns
     }
     class LinqGridColumn~T~ {
@@ -508,7 +509,6 @@ classDiagram
         <<static>>
         +FromDbContext~T,TDb~(GridBuilder~T~, Func~TDb, IQueryable~T~~, Action~QueryableGridOptions~)
         +FromDbContext~T,TDb~(GridBuilder~T~, Func~TDb, GridContext, IQueryable~T~~, ...)
-        +UseEntityFrameworkCore(QueryableGridOptions, LikeStringMatcher?)
         +UseLike~TOptions~(TOptions, Expression caseInsensitiveLike)
     }
     class EfCoreQueryExecutor
@@ -637,6 +637,8 @@ classDiagram
         +string? Grid
         +GridDefinition? Definition
         +RenderFragment? ChildContent
+        +GridFilter? ExternalFilter
+        +RenderFragment? ToolbarContent
         +float RowHeight
         +string Height
         +EventCallback~TItem~ OnRowClick
@@ -651,6 +653,7 @@ classDiagram
         +int? Width
         +bool? Pinned
         +bool? Hidden
+        +bool? Sortable / Filterable
         +string? Format
         +RenderFragment~TItem~? CellTemplate
     }
@@ -660,7 +663,7 @@ classDiagram
         +GridFilter? Current
         +Func OnApply
     }
-    ServerGrid~TItem~ *-- "*" GridColumn~TItem~ : optional overrides
+    ServerGrid~TItem~ *-- "*" GridColumn~TItem~ : overrides, page-only columns
     ServerGrid~TItem~ *-- ColumnFilterMenu
     ServerGrid~TItem~ ..> IGridRegistry : resolves Grid id
     ServerGrid~TItem~ ..> GridDefinition : GetRowsAsync / GetValuesAsync in-process
@@ -669,9 +672,34 @@ classDiagram
 ```
 
 The Blazor grid is an Interactive Server component: rows are rendered on the server and only HTML diffs reach the
-browser. Columns come from the grid's schema; `<GridColumn>` children only override presentation (header, width,
-pinning, visibility, template). Auxiliary columns are not shown, and `Link` columns render as anchors unless a `CellTemplate` is given. It
-calls the same `GridDefinition` as the HTTP endpoints, so validation, partitioning and caching are shared.
+browser. Columns come from the grid's schema. A `<GridColumn>` with a key overrides one of them (header, width,
+pinning, visibility, format, template) and can turn its sorting or filtering off, never on; one without a key is a
+page-only column, display-only, shown after the schema's (first when pinned). Auxiliary columns are not shown, and
+`Link` columns render as anchors unless a `CellTemplate` is given. `ExternalFilter` is ANDed with the column filters
+on every request; it is compared by `ToKey()`, so a page may build a new one on every render. For value lists the grid
+leaves out the column's own filter itself and sends `IncludeOwnFilter`, so a page filter on that column still applies.
+It calls the same `GridDefinition` as the HTTP endpoints, so validation, partitioning and caching are shared.
+
+## @servergrid/ag-grid
+
+```mermaid
+flowchart LR
+    S["schema"] --> TC["toColumnDefs<br/><i>+ columnOverrides</i>"]
+    TC --> CC["customizeColumns<br/><i>(page)</i>"]
+    CC --> N["narrowToSchema"]
+    N --> AG["AG Grid columnDefs"]
+    AG -- "filterModel, sortModel, groups" --> M["toGridQuery"]
+    EF["externalFilter<br/><i>(page)</i>"] --> Q
+    M --> Q["GridQuery<br/><i>filter = external AND column filters</i>"]
+    Q --> API["POST /rows, /values"]
+```
+
+The React hook builds AG Grid's column definitions from the schema, lays `columnOverrides` over them, and lets the page
+rewrite the list with `customizeColumns`. `narrowToSchema` then keeps every column within the schema: a schema column
+can lose sorting, filtering, grouping or aggregation but not gain them, and a column the schema lacks is display-only.
+`externalFilter` is ANDed into every rows and value-list query; the hook reloads when its JSON changes. The options that
+tie AG Grid to the server (row model, datasource, column definitions, row ids) belong to the hook; everything else
+merges through `gridOptions`.
 
 ## Adding a grid
 

@@ -31,6 +31,21 @@ describe('createServerSideDatasource', () => {
     expect(p.success).toHaveBeenCalledWith({ rowData: rows, rowCount: 42 });
   });
 
+  it("ANDs the external filter with the grid's column filters", async () => {
+    const getRows = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    const external = { type: 'set' as const, column: 'desk', values: ['Rates'] };
+    const ds = createServerSideDatasource({ client: mockClient({ getRows }), gridId: 'trades', schema: tradesSchema, getExternalFilter: () => external });
+    ds.getRows(params({}));
+    ds.getRows(params({ filterModel: { region: { filterType: 'text', type: 'equals', filter: 'EMEA' } } }));
+    await flush();
+    const filters = getRows.mock.calls.map((c) => (c as unknown[])[1] as GridQuery).map((q) => q.filter);
+    expect(filters[0]).toEqual(external);
+    expect(filters[1]).toEqual({
+      type: 'and',
+      filters: [external, { type: 'condition', column: 'region', operator: 'equalTo', value: 'EMEA' }],
+    });
+  });
+
   it('omits quick search when the schema does not support it', async () => {
     const getRows = vi.fn(async () => ({ rows: [], rowCount: 0 }));
     const schema = { ...tradesSchema, capabilities: { grouping: true, aggregation: true, valueLists: true, quickSearch: false } };

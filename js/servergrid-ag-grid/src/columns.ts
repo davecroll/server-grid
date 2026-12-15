@@ -1,5 +1,6 @@
 import type {
   ColDef,
+  ColGroupDef,
   ICellRendererComp,
   ICellRendererParams,
   IMultiFilterParams,
@@ -10,7 +11,7 @@ import type {
 import type { ServerGridClient } from './client';
 import { createFormatter, type ValueFormatter } from './format';
 import { toGridFilter } from './mapping';
-import { capabilitiesOf, type GridAggFunc, type GridColumn, type GridFilter, type GridSchema, type GridValue } from './protocol';
+import { allOf, capabilitiesOf, type GridAggFunc, type GridColumn, type GridFilter, type GridSchema, type GridValue } from './protocol';
 
 export interface ToColumnDefsOptions {
   /** Needed for server-backed set filter values. Without it, set filters are omitted (except enum lists). */
@@ -18,6 +19,8 @@ export interface ToColumnDefsOptions {
   gridId?: string;
   /** Current filter for value-list requests. Defaults to `toGridFilter(api.getFilterModel())`. */
   getFilter?: () => GridFilter | null | undefined;
+  /** Filter set outside the grid, ANDed with the grid's own for value-list requests. */
+  getExternalFilter?: () => GridFilter | null | undefined;
   /** Current quick-search text for value-list requests. */
   getQuickSearch?: () => string | null | undefined;
   /** Per-column overrides, merged last. */
@@ -166,6 +169,35 @@ export function toColumnDef(schema: GridSchema, column: GridColumn, options: ToC
   return override ? { ...def, ...override } : def;
 }
 
+/**
+ * Keeps columns within what the server supports, after the page has customised them: a schema column can be made
+ * less capable (not sortable, no filter) but never more, and a column the schema does not have (an "Actions"
+ * column, say) is display-only: not sortable, filterable, groupable or aggregatable, since the server has no such
+ * column to run those on. Nested column groups are walked.
+ */
+export function narrowToSchema(defs: readonly (ColDef | ColGroupDef)[], schema: GridSchema): (ColDef | ColGroupDef)[] {
+  const caps = capabilitiesOf(schema);
+  const columns = new Map(schema.columns.filter((c) => !c.auxiliary).map((c) => [c.key, c]));
+  const narrow = (def: ColDef | ColGroupDef): ColDef | ColGroupDef => {
+    if ('children' in def) return { ...def, children: def.children.map(narrow) };
+    const column = columns.get(def.colId ?? def.field ?? '');
+    const out: ColDef = { ...def };
+    if (!column) {
+      return Object.assign(out, { sortable: false, filter: false, enableRowGroup: false, enableValue: false, enablePivot: false });
+    }
+    if (column.sortable === false) out.sortable = false;
+    if (column.filterable === false) out.filter = false;
+    if (!(column.groupable && caps.grouping)) out.enableRowGroup = false;
+    const aggFuncs = caps.aggregation ? (column.aggFuncs ?? []) : [];
+    if (aggFuncs.length === 0) out.enableValue = false;
+    else if (Array.isArray(out.allowedAggFuncs))
+      out.allowedAggFuncs = out.allowedAggFuncs.filter((f) => aggFuncs.includes(f as GridAggFunc));
+    out.enablePivot = false;
+    return out;
+  };
+  return defs.map(narrow);
+}
+
 function defaultAggFunc(funcs: readonly GridAggFunc[]): GridAggFunc {
   return funcs.includes('sum') ? 'sum' : funcs[0];
 }
@@ -249,15 +281,25 @@ function setFilterParams(
 
   params.refreshValuesOnOpen = true;
   params.values = (p: SetFilterValuesFuncParams<any, GridValue>) => {
+    const external = options.getExternalFilter?.() ?? undefined;
+    // The server leaves out the column's own filter (the list shows what the other filters leave). An external
+    // filter on this column must stay, so drop the grid's own filter here and ask the server to keep the rest.
+    const ownDroppedHere = !!external && !options.getFilter;
     let filter: GridFilter | undefined;
     try {
-      filter = options.getFilter ? (options.getFilter() ?? undefined) : toGridFilter(p.api.getFilterModel());
+      if (options.getFilter) filter = options.getFilter() ?? undefined;
+      else {
+        const model = { ...(p.api.getFilterModel() ?? {}) };
+        if (ownDroppedHere) delete model[column.key];
+        filter = toGridFilter(model);
+      }
     } catch {
       filter = undefined;
     }
+    filter = allOf([external, filter]);
     const quickSearch = options.getQuickSearch?.()?.trim() || null;
     client
-      .getValues(gridId, { column: column.key, filter, quickSearch, limit })
+      .getValues(gridId, { column: column.key, filter, quickSearch, limit, ...(ownDroppedHere ? { includeOwnFilter: true } : {}) })
       .then((result) => p.success(result.hasBlanks ? [...result.values, null] : [...result.values]))
       .catch((error: unknown) => {
         p.success([]);

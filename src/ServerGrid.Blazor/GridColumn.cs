@@ -4,13 +4,18 @@ using Microsoft.AspNetCore.Components;
 namespace ServerGrid.Blazor;
 
 /// <summary>
-/// Optional per-column presentation override for a <see cref="ServerGrid{TItem}"/>. Columns themselves come from the
-/// grid's <see cref="GridSchema"/>; place a <c>GridColumn</c> inside the grid only to change how one of them looks.
-/// The override is matched to a schema column by <see cref="Key"/>, or by the key derived from <see cref="Property"/>
-/// (see <see cref="GridKeys.FromExpression"/>, e.g. <c>t =&gt; t.TradeDate</c> → <c>tradeDate</c>).
-/// Every parameter left unset keeps the schema's value.
+/// Changes how a column of a <see cref="ServerGrid{TItem}"/> looks, or adds one the page needs. Columns come from the
+/// grid's <see cref="GridSchema"/>: a <c>GridColumn</c> with a <see cref="Key"/> or <see cref="Property"/> overrides
+/// one of them, matched by key (a <see cref="Property"/> gives its key by <see cref="GridKeys.FromExpression"/>, e.g.
+/// <c>t =&gt; t.TradeDate</c> → <c>tradeDate</c>), and every parameter left unset keeps the schema's value. A
+/// <c>GridColumn</c> with neither is a page-only column, such as an "Actions" column of buttons: it shows its
+/// <see cref="CellTemplate"/>, after the schema's columns (or first, when <see cref="Pinned"/>), and cannot be sorted or
+/// filtered, since the server has no such column.
 /// </summary>
-/// <remarks>Sorting, filtering and quick search are defined by the schema (the server decides what a column supports).</remarks>
+/// <remarks>
+/// The server decides what a column supports: a page can turn sorting or filtering off with <see cref="Sortable"/> and
+/// <see cref="Filterable"/>, but not on.
+/// </remarks>
 public sealed class GridColumn<TItem> : ComponentBase, IDisposable
 {
     private bool _registered;
@@ -46,14 +51,27 @@ public sealed class GridColumn<TItem> : ComponentBase, IDisposable
     /// <summary>Extra CSS class(es) for this column's cells.</summary>
     [Parameter] public string? CssClass { get; set; }
 
+    /// <summary>False turns sorting off for this page. True cannot turn it on: only the schema can.</summary>
+    [Parameter] public bool? Sortable { get; set; }
+
+    /// <summary>False turns filtering off for this page. True cannot turn it on: only the schema can.</summary>
+    [Parameter] public bool? Filterable { get; set; }
+
     /// <summary>.NET format string for the value (e.g. <c>N2</c>, <c>yyyy-MM-dd</c>). Defaults to the schema format.</summary>
     [Parameter] public string? Format { get; set; }
 
-    /// <summary>Custom cell content. The row is passed as <typeparamref name="TItem"/>; sorting and filtering still use the column's value.</summary>
+    /// <summary>
+    /// Custom cell content. The row is passed as <typeparamref name="TItem"/>; sorting and filtering still use the
+    /// column's value. Rows carry only what the grid's columns read, so read other members through a column (hidden if
+    /// need be), not straight from the row.
+    /// </summary>
     [Parameter] public RenderFragment<TItem>? CellTemplate { get; set; }
 
-    /// <summary>The schema column key this override applies to.</summary>
+    /// <summary>The schema column key this override applies to; empty for a page-only column.</summary>
     internal string ResolvedKey { get; private set; } = "";
+
+    /// <summary>Neither <see cref="Key"/> nor <see cref="Property"/>: a column of the page's own, not of the schema.</summary>
+    internal bool IsPageOnly => Key is null && Property is null;
 
     protected override void OnParametersSet()
     {
@@ -63,7 +81,10 @@ public sealed class GridColumn<TItem> : ComponentBase, IDisposable
         if (key is null && Property is not null)
             key = GridKeys.FromExpression(Property)
                   ?? throw new InvalidOperationException($"GridColumn Property '{Property}' is not a simple member access; set Key instead.");
-        if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("GridColumn needs a Key or a Property.");
+        if (IsPageOnly && CellTemplate is null)
+            throw new InvalidOperationException("A GridColumn without a Key or Property is a page-only column and needs a CellTemplate.");
+        if (key == "") throw new InvalidOperationException("GridColumn Key cannot be empty.");
+        key ??= "";
 
         var widthChanged = _lastWidth != Width;
         var visibleChanged = _lastHidden != Hidden;

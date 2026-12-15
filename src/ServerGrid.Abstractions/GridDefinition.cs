@@ -128,10 +128,19 @@ internal sealed class GridRegistry : IGridRegistry
             var cache = cacheList.LastOrDefault(c => c.Matches(configuration));
             var lazy = new Lazy<GridDefinition>(() =>
             {
-                var definition = configuration.Build(services);
-                if (!string.Equals(definition.Id, configuration.Id, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Grid configuration '{configuration.Id}' built a definition with id '{definition.Id}'.");
-                return cache is null ? definition : definition.WithMemoryCache(cache.Options);
+                try
+                {
+                    var definition = configuration.Build(services);
+                    if (!string.Equals(definition.Id, configuration.Id, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Grid configuration '{configuration.Id}' built a definition with id '{definition.Id}'.");
+                    return cache is null ? definition : definition.WithMemoryCache(cache.Options);
+                }
+                catch (Exception e) when (!e.Message.Contains($"'{configuration.Id}'", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Every build error names its grid, so a message from deep in the builder still says where to look.
+                    var source = configuration is DelegateGridConfiguration ? "" : $" ({configuration.GetType().Name})";
+                    throw new InvalidOperationException($"Grid '{configuration.Id}'{source}: {e.Message}", e);
+                }
             }, LazyThreadSafetyMode.ExecutionAndPublication);
             if (!_grids.TryAdd(configuration.Id, lazy)) throw new InvalidOperationException($"Grid '{configuration.Id}' is registered twice.");
         }

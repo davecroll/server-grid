@@ -27,6 +27,7 @@ export {
   DEFAULT_DATETIME_FORMAT,
   fillLink,
   LinkCellRenderer,
+  narrowToSchema,
   toCellDataType,
   toColumnDef,
   toColumnDefs,

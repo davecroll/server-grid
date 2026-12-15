@@ -84,13 +84,23 @@ public sealed class TraderDirectoryAdapter(TraderDirectory directory) : GridAdap
         return new GridPage<TraderSummary>(result.Traders, result.Total);
     }
 
-    /// <summary>A range condition as (min, max), keeping the other bound from an earlier condition on the same column.</summary>
-    private (TValue? Min, TValue? Max) Range<TValue>(ConditionFilter c, TValue? min, TValue? max) where TValue : struct => c.Operator switch
+    /// <summary>
+    /// Narrows a (min, max) range by one condition. Every condition must hold, so of two bounds on the same side the
+    /// tighter one wins: "at least 10" and "at least 5" is "at least 10".
+    /// </summary>
+    private (TValue? Min, TValue? Max) Range<TValue>(ConditionFilter c, TValue? min, TValue? max) where TValue : struct, IComparable<TValue>
     {
-        FilterOperator.EqualTo => ((TValue)c.Value!, (TValue)c.Value!),
-        FilterOperator.GreaterThanOrEqual => ((TValue)c.Value!, max),
-        FilterOperator.LessThanOrEqual => (min, (TValue)c.Value!),
-        FilterOperator.Between => ((TValue)c.Value!, (TValue)c.Value2!),
-        _ => throw Unsupported(c),
-    };
+        var (low, high) = c.Operator switch
+        {
+            FilterOperator.EqualTo => ((TValue?)c.Value, (TValue?)c.Value),
+            FilterOperator.GreaterThanOrEqual => ((TValue?)c.Value, null),
+            FilterOperator.LessThanOrEqual => (null, (TValue?)c.Value),
+            FilterOperator.Between => ((TValue?)c.Value, (TValue?)c.Value2),
+            _ => throw Unsupported(c),
+        };
+        return (Pick(min, low, higher: true), Pick(max, high, higher: false));
+
+        static TValue? Pick(TValue? a, TValue? b, bool higher) =>
+            a is not { } x ? b : b is not { } y ? a : (x.CompareTo(y) >= 0) == higher ? x : y;
+    }
 }

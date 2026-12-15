@@ -1,13 +1,13 @@
 'use client';
 
-import type { ColDef, FilterChangedEvent, GridApi, GridOptions, GridReadyEvent, SideBarDef } from 'ag-grid-community';
+import type { ColDef, ColGroupDef, FilterChangedEvent, GridApi, GridOptions, GridReadyEvent, SideBarDef } from 'ag-grid-community';
 import { themeQuartz } from 'ag-grid-community';
 import type { CustomCellRendererProps } from 'ag-grid-react';
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createServerGridClient, type ServerGridClient, type ServerGridClientOptions } from '../client';
-import { toColumnDefs } from '../columns';
+import { narrowToSchema, toColumnDefs } from '../columns';
 import { createServerSideDatasource } from '../datasource';
-import { capabilitiesOf, limitsOf, type GridQuery, type GridSchema } from '../protocol';
+import { capabilitiesOf, limitsOf, type GridFilter, type GridQuery, type GridSchema } from '../protocol';
 import { createGetRowId, getGroupChildCount } from '../rows';
 import { LinkCell, type RenderLink } from './LinkCell';
 import { mergeGridOptions, type ServerGridOptions } from './mergeGridOptions';
@@ -26,6 +26,19 @@ export interface UseServerGridOptions {
   initialSchema?: GridSchema | null;
   /** Per-column ColDef overrides merged last. Pass a stable reference (module constant or useMemo). */
   columnOverrides?: Record<string, Partial<ColDef>>;
+  /**
+   * Rewrites the column list built from the schema: reorder it, drop columns, or add page-only ones such as an
+   * "Actions" column of buttons. Columns are then kept within what the server supports (`narrowToSchema`): a page
+   * can turn sorting or filtering off but not on, and a column the schema lacks is display-only. Pass a stable
+   * reference (module function or useCallback).
+   */
+  customizeColumns?: (columns: ColDef[], schema: GridSchema) => (ColDef | ColGroupDef)[];
+  /**
+   * Filter set by the page's own controls (a desk picker, a date range), ANDed with the grid's column filters on
+   * every request, value lists included. The grid reloads when its value changes, so an inline object is fine.
+   * Clear filters leaves it alone. Build it with `allOf`/`anyOf` from condition and set filters on schema columns.
+   */
+  externalFilter?: GridFilter | null;
   fetch?: typeof fetch;
   headers?: ServerGridClientOptions['headers'];
   /**
@@ -41,8 +54,8 @@ export interface UseServerGridOptions {
    * AG Grid options (theme, `cacheBlockSize`, `onCellClicked`, ...), laid over the hook's own. Event handlers run after
    * the hook's instead of replacing them, `defaultColDef` and `autoGroupColumnDef` are merged, and `cacheBlockSize`
    * (default 100) is capped at the grid's `limits.maxBlockSize`. The options that tie the grid to the server (row
-   * model, datasource, column definitions, row ids) cannot be set; customise columns with `columnOverrides`. Pass a
-   * stable reference (module constant or useMemo).
+   * model, datasource, column definitions, row ids) cannot be set; customise columns with `columnOverrides` or
+   * `customizeColumns`. Pass a stable reference (module constant or useMemo).
    */
   gridOptions?: ServerGridOptions;
   /** Called when the schema, a block of rows or a set filter's value list fails to load. */
@@ -88,6 +101,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
     baseUrl = '/api/grids',
     initialSchema,
     columnOverrides,
+    customizeColumns,
     locale,
     quickSearchDebounceMs = 300,
     gridOptions,
@@ -170,6 +184,19 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
   }, [gridId]);
 
   const getQuickSearch = useCallback(() => appliedQuickSearch.current, []);
+  const getExternalFilter = useCallback(() => latest.current.externalFilter, []);
+
+  // A new external filter (by value, not identity) reloads the rows.
+  const externalFilterKey = JSON.stringify(options.externalFilter ?? null);
+  const firstExternalFilter = useRef(true);
+  useEffect(() => {
+    if (firstExternalFilter.current) {
+      firstExternalFilter.current = false;
+      return;
+    }
+    const gridApi = apiRef.current;
+    if (gridApi && !gridApi.isDestroyed()) gridApi.refreshServerSide({ purge: true });
+  }, [externalFilterKey]);
 
   const datasource = useMemo(() => {
     if (!schema) return undefined;
@@ -178,6 +205,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
       gridId,
       schema,
       getQuickSearch,
+      getExternalFilter,
       onRowsLoaded: (event) => {
         setRowsError(undefined);
         if (event.isRoot) setRowCount(event.rowCount);
@@ -187,7 +215,7 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
         latest.current.onError?.(error, { kind: 'rows', gridId, query });
       },
     });
-  }, [client, gridId, schema, getQuickSearch]);
+  }, [client, gridId, schema, getQuickSearch, getExternalFilter]);
 
   // Reads the latest renderLink when a cell renders, so an inline function does not rebuild the columns.
   const linkCellRenderer = useMemo(() => {
@@ -196,21 +224,20 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
     return (props: CustomCellRendererProps & { linkTemplate: string }) => createElement(LinkCell, { ...props, renderLink });
   }, [hasRenderLink]);
 
-  const columnDefs = useMemo(
-    () =>
-      schema
-        ? toColumnDefs(schema, {
-            client,
-            gridId,
-            getQuickSearch,
-            locale,
-            linkCellRenderer,
-            overrides: columnOverrides,
-            onValuesError: (error, column) => latest.current.onError?.(error, { kind: 'values', gridId, column }),
-          })
-        : [],
-    [schema, client, gridId, getQuickSearch, locale, linkCellRenderer, columnOverrides],
-  );
+  const columnDefs = useMemo(() => {
+    if (!schema) return [];
+    const built = toColumnDefs(schema, {
+      client,
+      gridId,
+      getQuickSearch,
+      getExternalFilter,
+      locale,
+      linkCellRenderer,
+      overrides: columnOverrides,
+      onValuesError: (error, column) => latest.current.onError?.(error, { kind: 'values', gridId, column }),
+    });
+    return customizeColumns ? narrowToSchema(customizeColumns(built, schema), schema) : built;
+  }, [schema, client, gridId, getQuickSearch, getExternalFilter, locale, linkCellRenderer, columnOverrides, customizeColumns]);
 
   const caps = schema ? capabilitiesOf(schema) : undefined;
   const groupingEnabled = !!caps?.grouping && !!schema?.columns.some((c) => c.groupable);

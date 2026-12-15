@@ -79,6 +79,15 @@ public class MemoryCacheTests
         Assert.True(traderId is { Hidden: true, Sortable: false, Filterable: false, Groupable: false, Searchable: false });
         Assert.Throws<GridQueryException>(() => GridQueryNormalizer.Normalize(new GridQuery { Sort = [new GridSort("traderId")] }, schema, GridLimits.Default));
     }
+
+    [Fact]
+    public void A_link_template_must_use_its_value()
+    {
+        // Without {id} the value would travel with every row and never be used.
+        var error = Assert.Throws<ArgumentException>(() =>
+            new GridBuilder<Trade>("t").Column("trader", t => t.Trader.Name, c => c.LinkTo(t => t.Trader.Id, "/traders")));
+        Assert.Contains("has no {id}", error.Message);
+    }
 }
 
 /// <summary>

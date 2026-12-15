@@ -34,7 +34,10 @@ public class QueryableGridOptions
 {
     public IQueryExecutor Executor { get; set; } = SyncQueryExecutor.Instance;
 
-    /// <summary>How text comparisons are emitted. EF Core users should use the LIKE-based matcher from ServerGrid.EntityFrameworkCore.</summary>
+    /// <summary>
+    /// How text filters and the default quick search compare: plain <c>string.Contains</c> and friends by default, so
+    /// case sensitivity is the provider's. <c>FromDbContext</c> uses a case-insensitive LIKE (see <c>UseLike</c>).
+    /// </summary>
     public IStringMatcher StringMatcher { get; set; } = ProviderStringMatcher.Instance;
 
     /// <summary>

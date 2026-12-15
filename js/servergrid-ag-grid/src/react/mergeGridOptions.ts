@@ -4,7 +4,7 @@ import type { GridLimits } from '../protocol';
 /** AG Grid options the hook owns: the server decides the rows, the columns and the row ids. */
 export type ServerGridOwnedOption = 'rowModelType' | 'serverSideDatasource' | 'columnDefs' | 'getRowId' | 'getChildCount';
 
-/** AG Grid options for a ServerGrid: any option but the ones the hook owns. Customise columns with `columnOverrides`. */
+/** AG Grid options for a ServerGrid: any option but the ones the hook owns. Customise columns with `columnOverrides` or `customizeColumns`. */
 export type ServerGridOptions = Omit<GridOptions, ServerGridOwnedOption>;
 
 const OWNED = new Set<string>(['rowModelType', 'serverSideDatasource', 'columnDefs', 'getRowId', 'getChildCount']);
@@ -33,7 +33,7 @@ export function mergeGridOptions(
     if (OWNED.has(key)) {
       if (!warned.has(key)) {
         warned.add(key);
-        const hint = key === 'columnDefs' ? ' Customise columns with columnOverrides.' : '';
+        const hint = key === 'columnDefs' ? ' Customise columns with columnOverrides or customizeColumns.' : '';
         console.warn(`[servergrid] gridOptions.${key} is ignored: the grid sets it from the server.${hint}`);
       }
       continue;

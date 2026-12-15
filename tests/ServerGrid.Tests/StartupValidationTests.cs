@@ -44,6 +44,25 @@ public class StartupValidationTests
         Assert.Contains("2 grids are misconfigured", several.Message);
     }
 
+    private sealed class DeskGrid : GridConfiguration<Trade>
+    {
+        public override string Id => "desks";
+        protected override void Configure(GridBuilder<Trade> grid) => grid.RowKey(t => t.Id).Column(t => t.Desk).FromItems(TestGrids.Trades);
+    }
+
+    [Fact]
+    public async Task Startup_errors_name_the_grid_and_its_class()
+    {
+        // "Row key 'id' is not a column" comes from deep in the builder, which does not know the grid's id.
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services => services.AddGrid<DeskGrid>()));
+        Assert.Contains("Grid 'desks' (DeskGrid): Row key 'id' is not a column", error.Message);
+
+        // Messages that already name the grid are left as they are.
+        var cached = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(services =>
+            services.AddGrid("cached", sp => TestGrids.Build("cached", g => g.FromItems(TestGrids.Trades), sp)).WithMemoryCache()));
+        Assert.DoesNotContain("Grid 'cached': Grid 'cached'", cached.Message);
+    }
+
     [Fact]
     public void Every_grid_needs_a_row_key()
     {

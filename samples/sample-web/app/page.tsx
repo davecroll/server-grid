@@ -12,6 +12,11 @@ export default async function HomePage() {
         <code>/api/grids</code> proxy.
       </p>
 
+      <p>
+        <Link href="/blotter">Desk blotter →</Link> The trades grid narrowed by the page&apos;s own controls (desk, date,
+        open trades only), with a page-only Details column.
+      </p>
+
       {!grids.ok ? (
         <div className="error-box" role="alert">
           <strong>Could not load the grid list.</strong>

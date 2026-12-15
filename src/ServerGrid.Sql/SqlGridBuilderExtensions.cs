@@ -32,10 +32,16 @@ public static class SqlGridBuilderExtensions
 
     /// <summary>
     /// As above, opening connections yourself (per caller, e.g. a database per tenant). The connection is disposed
-    /// after each call. Pass null for <paramref name="read"/> to map rows from the columns.
+    /// after each call. Without a <c>DbDataSource</c> the dialect is found from the first connection, so an unknown
+    /// database fails on the first request instead of at startup unless <see cref="SqlGridOptions.Dialect"/> is set.
     /// </summary>
     public static GridBuilder<T> FromSql<T>(this GridBuilder<T> grid, Func<GridContext, CancellationToken, ValueTask<DbConnection>> openConnection,
-        string sql, Func<DbDataReader, T>? read = null, Action<SqlGridOptions>? configure = null) =>
+        string sql, Action<SqlGridOptions>? configure = null) =>
+        grid.FromSql(openConnection, sql, read: null, Configure(configure));
+
+    /// <summary>As above, with your own mapper: <paramref name="read"/> turns one result row into a <typeparamref name="T"/>.</summary>
+    public static GridBuilder<T> FromSql<T>(this GridBuilder<T> grid, Func<GridContext, CancellationToken, ValueTask<DbConnection>> openConnection,
+        string sql, Func<DbDataReader, T>? read, Action<SqlGridOptions>? configure = null) =>
         grid.FromSql(openConnection, sql, read, Configure(configure));
 
     private static GridBuilder<T> FromSql<T>(this GridBuilder<T> grid, Func<GridContext, CancellationToken, ValueTask<DbConnection>> openConnection,

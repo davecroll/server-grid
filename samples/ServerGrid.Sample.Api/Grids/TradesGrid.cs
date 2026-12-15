@@ -18,7 +18,7 @@ public sealed class TradesGrid : GridConfiguration<Trade>
     protected override void Configure(GridBuilder<Trade> grid) => grid
         .Title("Trades (EF Core)")
         .AddTradeColumns()
-        .FromDbContext<Trade, TradesDb>(db => db.Trades, options => options
+        .FromDbContext((TradesDb db) => db.Trades, options => options
             .UseLike((s, p, e) => EF.Functions.ILike(s, p, e))
             .QuickSearch(
                 match: (t, term) => EF.Functions.TrigramsAreSimilar(t.Trader.Name, term) || EF.Functions.TrigramsAreWordSimilar(term, t.Trader.Name),

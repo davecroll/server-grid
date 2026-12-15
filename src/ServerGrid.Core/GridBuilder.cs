@@ -20,7 +20,7 @@ namespace ServerGrid;
 ///         .RowKey(t =&gt; t.Id)
 ///         .Column("trader", t =&gt; t.Trader.Name, c =&gt; c.Groupable().LinkTo(t =&gt; t.Trader.Id, "/traders/{id}"))
 ///         .Column(t =&gt; t.Notional, c =&gt; c.Format("N2").Aggregations(GridAggFunc.Sum))
-///         .FromQueryable(ctx =&gt; ...);
+///         .FromDbContext&lt;Trade, TradesDb&gt;(db =&gt; db.Trades);
 /// }
 /// </code>
 /// </example>
@@ -82,7 +82,14 @@ public sealed class GridBuilder<T>
 
     // ---- sources -----------------------------------------------------------------------------------
 
-    /// <summary>Pushes every operation into an IQueryable (EF Core, etc.). The factory runs per call with the caller's context.</summary>
+    /// <summary>
+    /// Pushes every operation into an IQueryable that is not EF Core's (for EF Core use <c>FromDbContext</c>, which adds
+    /// async queries, case-insensitive LIKE and startup checks). The factory runs per call with the caller's context.
+    /// Queries run synchronously, and text filters and search use plain <c>string.Contains</c> and friends, so case
+    /// sensitivity is the provider's (a database's collation; case-sensitive in memory): set
+    /// <see cref="QueryableGridOptions.StringMatcher"/> to change it, e.g. to <see cref="OrdinalIgnoreCaseMatcher"/> for
+    /// objects in memory.
+    /// </summary>
     public GridBuilder<T> FromQueryable(Func<GridContext, IQueryable<T>> query, Action<QueryableGridOptions<T>>? configure = null) =>
         FromQueryable(ctx => new QuerySource<T>(query(ctx)), configure);
 
@@ -377,6 +384,8 @@ public sealed class GridColumnBuilder<T>
     public GridColumnBuilder<T> LinkTo<TValue>(Expression<Func<T, TValue>> value, string template)
     {
         var key = GridKeys.FromExpression(value) ?? throw new ArgumentException("The link value must be a member path, e.g. t => t.Trader.Id.", nameof(value));
+        if (!template.Contains("{id}", StringComparison.Ordinal) && !template.Contains("{" + key + "}", StringComparison.Ordinal))
+            throw new ArgumentException($"The link template '{template}' has no {{id}} for the value: write e.g. \"/traders/{{id}}\".", nameof(template));
         LinkValue = value;
         LinkValueKey = key;
         _link = template.Replace("{id}", "{" + key + "}", StringComparison.Ordinal);

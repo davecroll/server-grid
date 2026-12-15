@@ -1,6 +1,6 @@
-import type { ColDef, IMultiFilterParams, ISetFilterParams } from 'ag-grid-community';
+import type { ColDef, ColGroupDef, IMultiFilterParams, ISetFilterParams } from 'ag-grid-community';
 import { describe, expect, it, vi } from 'vitest';
-import { fillLink, LinkCellRenderer, toColumnDefs, type GridSchema } from '../src';
+import { fillLink, LinkCellRenderer, narrowToSchema, toColumnDefs, type GridSchema } from '../src';
 import { flush, mockClient } from './helpers';
 import { tradesSchema } from './tradesSchema';
 
@@ -134,6 +134,45 @@ describe('toColumnDefs', () => {
     expect(fillLink('/x/{a}/{b}', { a: 'a b', b: 'c/d' })).toBe('/x/a%20b/c%2Fd');
     expect(fillLink('/traders/{traderId}', { traderId: null })).toBeUndefined();
     expect(fillLink('/traders/{traderId}', undefined)).toBeUndefined();
+  });
+
+  it('keeps customised columns within what the schema supports', () => {
+    const defs = narrowToSchema(
+      [
+        ...toColumnDefs(tradesSchema).map((d) => (d.colId === 'notes' ? { ...d, enableRowGroup: true, sortable: true } : d)),
+        { colId: 'desk', sortable: false, filter: false },
+        { headerName: 'Group', children: [{ colId: 'actions', sortable: true, filter: 'agTextColumnFilter' }] },
+      ],
+      { ...tradesSchema, columns: tradesSchema.columns.map((c) => (c.key === 'notes' ? { ...c, sortable: false } : c)) },
+    );
+    const notes = defs.find((d) => 'colId' in d && d.colId === 'notes') as ColDef;
+    expect(notes).toMatchObject({ enableRowGroup: false, sortable: false });
+    expect(defs.filter((d) => 'colId' in d && d.colId === 'desk')[1]).toMatchObject({ sortable: false, filter: false });
+    const actions = (defs.at(-1) as ColGroupDef).children[0];
+    expect(actions).toMatchObject({ sortable: false, filter: false, enableRowGroup: false, enableValue: false });
+  });
+
+  it('asks for value lists within the external filter', async () => {
+    const getValues = vi.fn(async () => ({ values: ['EMEA'], hasBlanks: false, truncated: false }));
+    const external = { type: 'set' as const, column: 'desk', values: ['Rates'] };
+    const region = toColumnDefs(tradesSchema, {
+      client: mockClient({ getValues }),
+      gridId: 'trades',
+      getExternalFilter: () => external,
+    }).find((d) => d.colId === 'region')!;
+    const setParams = (region.filterParams as { filters: { filterParams: { values: (p: unknown) => void } }[] }).filters[1].filterParams;
+    const regionFilter = { filterType: 'text', type: 'equals', filter: 'EMEA' };
+    const deskFilter = { filterType: 'text', type: 'equals', filter: 'FX' };
+    setParams.values({ success: vi.fn(), api: { getFilterModel: () => ({ region: regionFilter, desk: deskFilter }) } });
+    await flush();
+    // The grid's own filter on 'region' is left out here, the external one kept by includeOwnFilter.
+    expect(getValues).toHaveBeenCalledWith('trades', {
+      column: 'region',
+      filter: { type: 'and', filters: [external, { type: 'condition', column: 'desk', operator: 'equalTo', value: 'FX' }] },
+      includeOwnFilter: true,
+      quickSearch: null,
+      limit: 2000,
+    });
   });
 
   it('merges overrides last', () => {

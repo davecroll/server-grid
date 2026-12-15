@@ -40,8 +40,19 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     /// <summary>The grid to show, when not looked up by <see cref="Grid"/> id.</summary>
     [Parameter] public GridDefinition? Definition { get; set; }
 
-    /// <summary>Optional <see cref="GridColumn{TItem}"/> overrides.</summary>
+    /// <summary><see cref="GridColumn{TItem}"/> overrides, and page-only columns.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>
+    /// Filter set by the page's own controls (a desk picker, a date range), ANDed with the grid's column filters on
+    /// every request, value lists included. The grid reloads when its value changes, so building a new one on each
+    /// render is fine. "Clear filters" leaves it alone. Build it from <see cref="ConditionFilter"/> and
+    /// <see cref="SetFilter"/> on schema columns, combined with <see cref="GridFilter.All"/>.
+    /// </summary>
+    [Parameter] public GridFilter? ExternalFilter { get; set; }
+
+    /// <summary>Extra toolbar content, at the right end of the toolbar (e.g. page filters, links or buttons).</summary>
+    [Parameter] public RenderFragment? ToolbarContent { get; set; }
 
     /// <summary>Fixed row height in pixels. Required for virtualisation maths.</summary>
     [Parameter] public float RowHeight { get; set; } = 30;
@@ -102,6 +113,9 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     private GridContext? _context;
     private readonly List<GridColumnState<TItem>> _columns = [];
     private readonly Dictionary<string, GridColumn<TItem>> _overrides = [];
+    private readonly List<GridColumn<TItem>> _pageColumns = [];
+    private int _pageColumnCount;
+    private string? _externalFilterKey;
 
     private readonly List<GridSort> _sorts = [];
     private readonly Dictionary<string, GridFilter> _filters = [];
@@ -189,7 +203,21 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         if (definition?.RowType is { } rowType && !typeof(TItem).IsAssignableFrom(rowType))
             throw new InvalidOperationException($"Grid '{definition.Id}' produces {rowType.Name} rows, but TItem is {typeof(TItem).Name}.");
 
-        if (ReferenceEquals(definition, _definition) && error == _definitionError) return;
+        // By value: a page that builds a new filter on every render must not reload on every render.
+        var externalFilterKey = ExternalFilter?.ToKey();
+        var externalFilterChanged = externalFilterKey != _externalFilterKey;
+        _externalFilterKey = externalFilterKey;
+
+        if (ReferenceEquals(definition, _definition) && error == _definitionError)
+        {
+            if (externalFilterChanged && _definition is not null && _viewportKnown)
+            {
+                _unfilteredCount = null;
+                _unfilteredRequested = false;
+                _ = ReloadAsync(scrollToTop: true);
+            }
+            return;
+        }
         var replacing = _definition is not null;
         SetDefinition(definition, error);
         if (replacing && definition is not null && _viewportKnown) _ = ReloadAsync(scrollToTop: true);
@@ -212,6 +240,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
                 column.Attach(_overrides.GetValueOrDefault(schemaColumn.Key));
                 _columns.Add(column);
             }
+            foreach (var pageColumn in _pageColumns) _columns.Add(GridColumnState<TItem>.ForPage(pageColumn, ++_pageColumnCount));
         }
 
         _sorts.Clear();
@@ -235,6 +264,13 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     internal void RegisterOverride(GridColumn<TItem> columnOverride)
     {
+        if (columnOverride.IsPageOnly)
+        {
+            _pageColumns.Add(columnOverride);
+            if (_definition is not null) _columns.Add(GridColumnState<TItem>.ForPage(columnOverride, ++_pageColumnCount));
+            if (_hasRendered) StateHasChanged();
+            return;
+        }
         var column = FindColumnForOverride(columnOverride.ResolvedKey);
         var key = column?.Key ?? columnOverride.ResolvedKey;
         if (_overrides.TryGetValue(key, out var existing) && !ReferenceEquals(existing, columnOverride))
@@ -246,7 +282,9 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     internal void OverrideChanged(GridColumn<TItem> columnOverride, bool widthChanged, bool visibleChanged)
     {
-        var column = FindColumnForOverride(columnOverride.ResolvedKey);
+        var column = columnOverride.IsPageOnly
+            ? _columns.FirstOrDefault(c => ReferenceEquals(c.Override, columnOverride))
+            : FindColumnForOverride(columnOverride.ResolvedKey);
         if (column is null) return;
         if (widthChanged) column.ResetWidth();
         if (visibleChanged) column.ResetVisibility();
@@ -254,6 +292,12 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     internal void UnregisterOverride(GridColumn<TItem> columnOverride)
     {
+        if (_pageColumns.Remove(columnOverride))
+        {
+            _columns.RemoveAll(c => ReferenceEquals(c.Override, columnOverride));
+            if (_hasRendered) StateHasChanged();
+            return;
+        }
         var entry = _overrides.FirstOrDefault(kv => ReferenceEquals(kv.Value, columnOverride));
         if (entry.Key is null) return;
         _overrides.Remove(entry.Key);
@@ -518,8 +562,9 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>
-    /// The unfiltered total for "n of N rows (filtered)". It does not depend on filters, so it is fetched (count-only)
-    /// at most once, and only if the first unfiltered load did not already provide it.
+    /// The total for "n of N rows (filtered)": the rows the page's external filter leaves, before the grid's own filters
+    /// and search. It is fetched (count-only) at most once per external filter, and only if the first load without the
+    /// grid's filters did not already provide it.
     /// </summary>
     private async Task LoadUnfilteredCountAsync()
     {
@@ -528,7 +573,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         try
         {
             var context = await GetContextAsync();
-            var result = await definition.GetRowsAsync(new GridQuery { StartRow = 0, EndRow = 0 }, context, _disposed.Token);
+            var result = await definition.GetRowsAsync(new GridQuery { StartRow = 0, EndRow = 0, Filter = ExternalFilter }, context, _disposed.Token);
             if (!ReferenceEquals(definition, _definition)) return;
             _unfilteredCount = result.RowCount;
             StateHasChanged();
@@ -594,7 +639,8 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     // ---- data -----------------------------------------------------------------------------------
 
-    private GridFilter? CurrentFilter() => GridFilter.All(_filters.Values);
+    /// <summary>The page's external filter AND the grid's column filters.</summary>
+    private GridFilter? CurrentFilter() => GridFilter.All([ExternalFilter, .. _filters.Values]);
 
     /// <summary>The current view (filter, quick search, sort); the caller sets the row range.</summary>
     private GridQuery BuildQuery() => new()
@@ -664,7 +710,10 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         var query = new GridValuesQuery
         {
             Column = columnKey,
-            Filter = CurrentFilter(), // the source ignores this column's own filter, like Excel
+            // What the other columns' filters leave, like Excel. The source would drop every condition on this
+            // column, the page's own too, so the grid's own filter is left out here and the page's kept.
+            Filter = GridFilter.All([ExternalFilter, .. _filters.Where(f => f.Key != columnKey).Select(f => f.Value)]),
+            IncludeOwnFilter = true,
             QuickSearch = _quickSearch,
             Search = search,
             Limit = MaxFilterValues,
@@ -914,7 +963,8 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     // ---- rows & cells ---------------------------------------------------------------------------
 
-    private object? CellValue(GridRow row, GridColumnState<TItem> column) => _definition!.RowAccessor.GetValue(row.Row, column.Key);
+    private object? CellValue(GridRow row, GridColumnState<TItem> column) =>
+        column.IsPageOnly ? null : _definition!.RowAccessor.GetValue(row.Row, column.Key);
 
     /// <summary>The cell's link: the column's template with <c>{key}</c> placeholders filled from the row. Null when a value is missing.</summary>
     private string? LinkFor(GridRow row, string template)

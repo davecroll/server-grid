@@ -188,6 +188,46 @@ code {
   min-height: 420px;
 }
 
+/* Blotter: the page's own filters, and its Details column */
+.page-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.page-filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.page-filters select,
+.page-filters input[type='date'] {
+  font: inherit;
+  font-size: 14px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.row-details {
+  margin: 0;
+  font-size: 14px;
+}
+
+.row-action {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
 /* Cell renderers */
 .badge,
 .pill {

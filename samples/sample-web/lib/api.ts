@@ -1,7 +1,6 @@
 import { connection } from 'next/server';
 import { createServerGridClient, isServerGridError, type GridInfo, type GridSchema } from '@servergrid/ag-grid';
 
-
 /** ASP.NET API base URL (set by the Aspire AppHost as API_URL). */
 export const API_URL = (process.env.API_URL || 'http://localhost:5100').replace(/\/+$/, '');
 
@@ -46,6 +45,13 @@ function describeFetchError(error: unknown): string {
 export const listGrids = () => call<GridInfo[]>(() => serverClient.listGrids());
 
 export const getSchema = (gridId: string) => call<GridSchema>(() => serverClient.getSchema(gridId));
+
+/** The desks, from the trades grid's value list for the desk column (the same list its desk filter shows). */
+export const getDesks = () =>
+  call<string[]>(async () => {
+    const result = await serverClient.getValues('trades', { column: 'desk', limit: 100 });
+    return result.values.filter((v): v is string => typeof v === 'string');
+  });
 
 /** One trader with activity totals, from the sample API's /api/traders/{id}. */
 export interface TraderSummary {
