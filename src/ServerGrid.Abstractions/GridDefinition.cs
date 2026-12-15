@@ -46,6 +46,9 @@ public sealed class GridDefinition
     /// </summary>
     public Func<GridCacheOptions, IGridDataSource>? CreateMemoryCache { get; init; }
 
+    /// <summary>Computes the grid's extras (<see cref="GridSchema.Extras"/>) for each page of rows, in this order.</summary>
+    public IReadOnlyList<GridEnricher> Enrichers { get; init; } = [];
+
     public string Id => Schema.Id;
 
     /// <summary>A copy of this grid served from a memory cache over its source.</summary>
@@ -64,6 +67,7 @@ public sealed class GridDefinition
             PartitionBy = PartitionBy,
             RequiresAuthentication = RequiresAuthentication,
             AuthorizationPolicy = AuthorizationPolicy,
+            Enrichers = Enrichers,
         };
     }
 
@@ -73,8 +77,24 @@ public sealed class GridDefinition
         return new GridContext(Id, services, user, partition);
     }
 
-    public ValueTask<GridRowsResult> GetRowsAsync(GridQuery query, GridContext context, CancellationToken cancellationToken = default) =>
-        DataSource.GetRowsAsync(GridQueryNormalizer.Normalize(query, Schema, Limits), context, cancellationToken);
+    /// <summary>A block of rows or groups. Leaf rows get the grid's extras, computed after the source has read them.</summary>
+    public async ValueTask<GridRowsResult> GetRowsAsync(GridQuery query, GridContext context, CancellationToken cancellationToken = default)
+    {
+        var result = await DataSource.GetRowsAsync(GridQueryNormalizer.Normalize(query, Schema, Limits), context, cancellationToken);
+        if (Enrichers.Count == 0 || result.Rows is not { Count: > 0 } rows) return result;
+
+        // One after another: enrichers may share the caller's scoped services (a DbContext), which are not thread-safe.
+        var extras = new Dictionary<string, IReadOnlyList<object?>>(Enrichers.Count);
+        foreach (var enricher in Enrichers)
+        {
+            var values = await enricher.ComputeAsync(rows, context, cancellationToken);
+            if (values.Count != rows.Count)
+                throw new InvalidOperationException(
+                    $"Grid '{Id}': Enrich(\"{enricher.Name}\") returned {values.Count} values for {rows.Count} rows. Return one value per row, in row order.");
+            extras[enricher.Name] = values;
+        }
+        return result with { Extras = extras };
+    }
 
     public ValueTask<GridValuesResult> GetValuesAsync(GridValuesQuery query, GridContext context, CancellationToken cancellationToken = default) =>
         DataSource.GetValuesAsync(GridQueryNormalizer.Normalize(query, Schema, Limits), context, cancellationToken);

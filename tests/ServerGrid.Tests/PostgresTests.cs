@@ -61,6 +61,20 @@ public sealed class PostgresDatabase : IAsyncLifetime
         return [registry.Find("trades")!.WithServices(provider), registry.Find("trades-sql")!.WithServices(provider)];
     }
 
+    /// <summary>The sample's trade queue and the workflow service that enriches it, registered as the app does.</summary>
+    public (GridDefinition Grid, TradeWorkflow Workflow) TradeQueue()
+    {
+        var services = new ServiceCollection();
+        services.AddPooledDbContextFactory<TradesDb>(o => o.UseNpgsql(DataSource!));
+        services.AddSingleton(DataSource!);
+        services.AddSingleton<TradeWorkflow>();
+        services.AddGrid<TradeQueueGrid>();
+        services.AddGrid<TradesGrid>();      // the workflow invalidates the trade grids after an action
+        services.AddGrid<TradesSqlGrid>();
+        var provider = services.BuildServiceProvider();
+        return (provider.GetRequiredService<IGridRegistry>().Find("trade-queue")!.WithServices(provider), provider.GetRequiredService<TradeWorkflow>());
+    }
+
     /// <summary>The sample's traders grid: an adapter over <see cref="TraderDirectory"/>.</summary>
     public GridDefinition TradersGrid()
     {
@@ -76,6 +90,41 @@ public sealed class PostgresDatabase : IAsyncLifetime
 public class PostgresTests(PostgresDatabase database) : IClassFixture<PostgresDatabase>
 {
     private static readonly Trade[] Trades = TestGrids.Trades;
+
+    [PostgresFact]
+    public async Task The_trade_queue_gets_its_actions_from_the_workflow()
+    {
+        var (grid, workflow) = database.TradeQueue();
+        var open = Trades.Where(t => TradeWorkflow.Open.Contains(t.Status)).ToList();
+        var page = await grid.Rows(new GridQuery { EndRow = 200, Sort = [new GridSort("id")] });
+        Assert.Equal(open.Count, page.RowCount);
+        Assert.Equal(open.OrderBy(t => t.Id).Take(200).Select(t => t.Id), page.Ids());
+
+        var work = Enumerable.Range(0, page.Rows!.Count).Select(i => (Trade: (Trade)page.Rows[i], Work: (TradeWorkItem)page.Extra(i, "workflow")!)).ToList();
+        Assert.All(work.Where(w => w.Trade.Status == TradeStatus.Confirmed), w => Assert.Equal([TradeWorkflow.Settle], w.Work.Actions));
+        Assert.All(work.Where(w => w.Trade.Status == TradeStatus.Failed), w => Assert.Equal("Settlement failed", w.Work.Hold));
+        Assert.Contains(work, w => w.Work.Actions.Contains(TradeWorkflow.Escalate)); // over a desk limit: not in the database
+        Assert.Contains(work, w => w.Work.Actions.Contains(TradeWorkflow.Confirm));
+
+        // Escalating lives in the workflow only; releasing confirms the trade in the database.
+        var (trade, _) = work.First(w => w.Work.Actions.Contains(TradeWorkflow.Escalate));
+        Assert.False(await workflow.RunAsync(trade.Id, TradeWorkflow.Confirm, new(), default)); // not allowed in this state
+        try
+        {
+            Assert.True(await workflow.RunAsync(trade.Id, TradeWorkflow.Escalate, new(), default));
+            var held = await grid.Rows(new GridQuery { Filter = new ConditionFilter("id", FilterOperator.EqualTo, trade.Id) });
+            Assert.Equal([TradeWorkflow.Release, TradeWorkflow.Cancel], ((TradeWorkItem)held.Extra(0, "workflow")!).Actions);
+            Assert.True(await workflow.RunAsync(trade.Id, TradeWorkflow.Release, new(), default));
+            var released = await grid.Rows(new GridQuery { Filter = new ConditionFilter("id", FilterOperator.EqualTo, trade.Id) });
+            Assert.Equal(TradeStatus.Confirmed, ((Trade)released.Rows![0]).Status);
+            Assert.Equal([TradeWorkflow.Settle], ((TradeWorkItem)released.Extra(0, "workflow")!).Actions);
+        }
+        finally
+        {
+            await using var db = new TradesDb(new DbContextOptionsBuilder<TradesDb>().UseNpgsql(database.DataSource!).Options);
+            await db.Trades.Where(t => t.Id == trade.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, trade.Status));
+        }
+    }
 
     [PostgresFact]
     public async Task Filters_sorts_groups_and_value_lists_match_linq()

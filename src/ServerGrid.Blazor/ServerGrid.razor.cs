@@ -140,6 +140,9 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
 
     // The rendered window.
     private GridRow[] _rows = [];
+    // The extras (Enrich) of the rows in view, found by row reference.
+    private IReadOnlyDictionary<string, IReadOnlyList<object?>>? _extras;
+    private Dictionary<object, int> _extraIndex = new(ReferenceEqualityComparer.Instance);
     private int _windowStart;
     private double _topSpacer;
     private double _bottomSpacer;
@@ -248,6 +251,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
         _quickSearch = null;
         _quickSearchInput = string.Empty;
         _rows = [];
+        _extras = null;
         _windowStart = 0;
         _windowStateKey = null;
         _anchorIndex = 0;
@@ -517,6 +521,10 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
             var rows = new GridRow[items.Count];
             for (var i = 0; i < rows.Length; i++) rows[i] = new GridRow(start + i, items[i]);
             _rows = rows;
+            _extras = result.Extras;
+            _extraIndex = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+            if (_extras is not null)
+                for (var i = 0; i < items.Count; i++) _extraIndex.TryAdd(items[i], i);
             _windowStart = start;
             _windowStateKey = stateKey;
             PositionWindow();
@@ -527,6 +535,7 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
             // Bad filter values, no access, data-source failures: report them, never crash the circuit.
             _loadError = GridErrors.ForUser(ex, Logger, definition.Id);
             _rows = [];
+            _extras = null;
             _totalCount = 0;
             _windowStateKey = null;
             if (OnLoadError.HasDelegate) await OnLoadError.InvokeAsync(ex);
@@ -674,6 +683,23 @@ public partial class ServerGrid<TItem> : ComponentBase, IAsyncDisposable
             }
         }
         return _context ??= definition.CreateContext(Services, user);
+    }
+
+    /// <summary>
+    /// One of the grid's extras (<c>Enrich</c>) for a row in view, e.g. the actions a workflow item allows, read in a
+    /// <c>CellTemplate</c> through a reference to the grid: <c>_grid.Extra&lt;string[]&gt;(context, "actions")</c>.
+    /// Default when the row is no longer in view or the value is not a <typeparamref name="TValue"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The grid has no extra called <paramref name="name"/>.</exception>
+    public TValue? Extra<TValue>(TItem row, string name)
+    {
+        if (_definition is { } definition && !definition.Schema.Extras.Contains(name))
+            throw new InvalidOperationException(
+                $"Grid '{definition.Id}' has no extra '{name}'. " +
+                (definition.Schema.Extras.Count == 0 ? "Add one with Enrich(...) in its configuration." : $"Extras: {string.Join(", ", definition.Schema.Extras)}."));
+        if (row is null || _extras is null || !_extras.TryGetValue(name, out var values) || !_extraIndex.TryGetValue(row, out var index))
+            return default;
+        return values[index] is TValue value ? value : default;
     }
 
     /// <summary>

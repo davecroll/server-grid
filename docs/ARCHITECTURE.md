@@ -121,6 +121,7 @@ classDiagram
         +IReadOnlyList~GridColumnSchema~ Columns
         +GridCapabilities Capabilities
         +GridLimits Limits
+        +IReadOnlyList~string~ Extras
         +GetColumn(string key) GridColumnSchema
     }
     class GridColumnSchema {
@@ -500,6 +501,17 @@ text. `Link("/traders/{id}")` uses existing columns only. Every placeholder is c
 In React, `renderLink` swaps the anchor for the router's link component (`LinkCell` calls it, reading the latest
 function at render, so an inline one does not rebuild the columns); the plain-JS `LinkCellRenderer` is the default.
 
+### Extras: `Enrich`
+
+`Enrich(name, compute)` adds a `GridEnricher` to the definition and its name to `GridSchema.Extras`. The name must not
+be a column key (case-insensitive, since rows are camelCase JSON) or start with `__` (AG Grid row fields of the
+package's own). `GridDefinition.GetRowsAsync` runs the enrichers after the data source, so after the memory cache
+too, and only when the result has leaf rows: one call per enricher per page, one after another (they may share the
+request's scoped services), each returning one value per row (checked). The values go in `GridRowsResult.Extras`, by
+name and row index, never onto the row objects, which a memory cache shares between requests. Nothing about extras is
+cached. The HTTP rows writer appends them to each row's JSON after the columns; the Blazor grid keeps them beside its
+window of rows, found by row reference, for `Extra<T>(row, name)`.
+
 ## ServerGrid.EntityFrameworkCore
 
 ```mermaid
@@ -619,13 +631,14 @@ sequenceDiagram
     D->>D: GridQueryNormalizer (400 on GridQueryException)
     D->>S: GetRowsAsync(normalised query, context)
     S-->>D: GridRowsResult
+    D->>D: enrichers, for leaf rows (Extras)
     D-->>E: result
-    E-->>B: {"rows":[...schema columns only...], "rowCount": n}
+    E-->>B: {"rows":[...schema columns and extras only...], "rowCount": n}
 ```
 
 Endpoints: `GET {prefix}`, `GET {prefix}/{id}/schema`, `POST {prefix}/{id}/rows`, `POST {prefix}/{id}/values`.
-Rows are written column by column through the grid's `IGridRowAccessor`, so properties that are not schema columns
-never leave the server.
+Rows are written column by column through the grid's `IGridRowAccessor`, then the row's extras, so properties that
+are not schema columns never leave the server.
 
 ## ServerGrid.Blazor
 
@@ -644,6 +657,7 @@ classDiagram
         +EventCallback~TItem~ OnRowClick
         +RefreshAsync(bool scrollToTop)
         +ScrollToRowAsync(int)
+        +Extra~T~(TItem row, string name) T?
     }
     class GridColumn~TItem~ {
         <<component>>

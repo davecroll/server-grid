@@ -17,16 +17,20 @@
         <a href="blotter">Desk blotter →</a> The trades grid narrowed by the page's own controls (desk, date, open
         trades only), with a page-only Details column.
     </p>
+    <p>
+        <a href="queue">Trade queue →</a> Open trades with workflow buttons computed by a service outside the database,
+        for each page of rows.
+    </p>
     <ul class="grid-list">
         @foreach (var id in Registry.GridIds.Order())
         {
             var grid = Registry.Find(id)!;
             <li>
-                <a class="title" href="grids/@id">@(grid.Schema.Title ?? id)</a>
+                <a class="title" href="@GridFrame.PagePath(id)">@(grid.Schema.Title ?? id)</a>
                 <span class="description">@Describe(id)</span>
                 @if (WebUrl is not null)
                 {
-                    <a class="alt" href="@($"{WebUrl}/grids/{id}")" target="_blank">AG Grid version ↗</a>
+                    <a class="alt" href="@($"{WebUrl}/{GridFrame.PagePath(id)}")" target="_blank">AG Grid version ↗</a>
                 }
             </li>
         }
@@ -43,6 +47,7 @@
         ("trades-sql", false) => "Raw SQL through Npgsql (ServerGrid.Sql): filters, sorts and groups added around one query.",
         ("trades-sql", true) => "Raw SQL through Npgsql, held in memory (reloaded every 5 minutes); quick search in Postgres.",
         ("traders", _) => "A GridAdapter over an existing service method: the grid's filters, sort and paging become its criteria.",
+        ("trade-queue", _) => "Open trades, with the actions a workflow service allows on each (Enrich). Opens the queue page, with a button per action.",
         _ => "",
     };
 }

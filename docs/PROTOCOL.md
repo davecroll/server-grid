@@ -39,7 +39,8 @@ column, operator not allowed, bad value, limits) and malformed JSON (including `
     { "key": "id", "header": "Trade #", "dataType": "number", "pinned": "left", "format": "D", "...": "..." },
     { "key": "trader", "header": "Trader", "dataType": "text", "link": "/traders/{traderId}", "...": "..." },
     { "key": "traderId", "header": "traderId", "dataType": "number", "auxiliary": true, "hidden": true, "sortable": false, "filterable": false }
-  ]
+  ],
+  "extras": ["actions"]
 }
 ```
 
@@ -50,6 +51,9 @@ column, operator not allowed, bad value, limits) and malformed JSON (including `
   URL-encoded. When a placeholder's value is null the cell is plain text; group rows are never linked.
 * `auxiliary`: the value is carried in every row (typically the id behind a link) but is not a column. Front ends do
   not show it; it is never sortable, filterable, groupable or searchable.
+* `extras`: values the server computes for each leaf row after reading it (`Enrich`), e.g. the actions a workflow
+  item allows. Each leaf row carries them under these names, beside its columns, as any JSON value. They are not
+  columns: never sortable, filterable, groupable or searchable; group rows have none. Omitted or `[]` when there are none.
 * `format` (.NET notation, both front ends implement this subset): `N<d>` grouped number with d decimals, `F<d>`
   fixed decimals, `P<d>` percent (value 0.25 → 25%), `D` plain integer, otherwise a date pattern using the tokens
   `yyyy MM dd HH mm ss` (other characters literal).

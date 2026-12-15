@@ -76,6 +76,11 @@ export interface GridSchema {
   capabilities?: GridCapabilities;
   /** The most a request may ask for. Use `limitsOf(schema)` for the values with defaults filled in. */
   limits?: GridLimits;
+  /**
+   * Values the server computes for each leaf row (`Enrich`), carried in the row under these names beside its columns,
+   * e.g. `data.actions`. Not columns: never sorted, filtered, grouped or searched; group rows have none.
+   */
+  extras?: string[];
 }
 
 /** A grid's request limits (`GridLimits` on the server). A larger block is rejected; a longer value list is cut short. */

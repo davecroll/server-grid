@@ -5,10 +5,12 @@ namespace ServerGrid.AspNetCore;
 
 /// <summary>
 /// Writes a rows result in wire format. Leaf rows are written column by column through the grid's row accessor,
-/// so only schema columns ever leave the server (whatever else the row type carries).
+/// so only schema columns ever leave the server (whatever else the row type carries), followed by the grid's extras.
 /// </summary>
 internal sealed class GridRowsJsonResult(GridRowsResult result, GridDefinition grid) : IResult
 {
+    private static readonly Dictionary<string, IReadOnlyList<object?>> Empty = [];
+
     public async Task ExecuteAsync(HttpContext http)
     {
         http.Response.ContentType = "application/json; charset=utf-8";
@@ -40,14 +42,20 @@ internal sealed class GridRowsJsonResult(GridRowsResult result, GridDefinition g
         {
             var columns = grid.Schema.Columns;
             var accessor = grid.RowAccessor;
+            var rows = result.Rows ?? [];
             writer.WriteStartArray("rows");
-            foreach (var row in result.Rows ?? [])
+            for (var i = 0; i < rows.Count; i++)
             {
                 writer.WriteStartObject();
                 foreach (var column in columns)
                 {
                     writer.WritePropertyName(column.Key);
-                    ServerGridJson.WriteValue(writer, accessor.GetValue(row, column.Key), options);
+                    ServerGridJson.WriteValue(writer, accessor.GetValue(rows[i], column.Key), options);
+                }
+                foreach (var (name, values) in result.Extras ?? Empty)
+                {
+                    writer.WritePropertyName(name);
+                    ServerGridJson.WriteValue(writer, values[i], options);
                 }
                 writer.WriteEndObject();
             }

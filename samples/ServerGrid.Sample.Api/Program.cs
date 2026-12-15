@@ -25,6 +25,10 @@ if (builder.Configuration.GetValue<bool>("Grids:MemoryCache"))
 // Trader totals from an existing service method (TraderDirectory.SearchAsync), through a GridAdapter.
 builder.Services.AddGrid<TradersGrid>();
 
+// Open trades with the actions a workflow service allows on each (Enrich). Never cached: it is a live work queue.
+builder.Services.AddSingleton<TradeWorkflow>();
+builder.Services.AddGrid<TradeQueueGrid>();
+
 // OpenAPI document + Scalar UI (/scalar) for the grid endpoints.
 builder.Services.AddOpenApi(options => options.AddServerGrids());
 
@@ -50,6 +54,14 @@ app.MapGet("/api/traders/{id:int}", async (int id, TraderDirectory traders, Canc
         await traders.FindAsync(id, cancellationToken) is { } trader ? Results.Ok(trader) : Results.NotFound())
     .WithSummary("Get a trader")
     .WithTags("Traders");
+// Runs a workflow action from the trade queue (the AG Grid page; the Blazor page calls TradeWorkflow directly).
+app.MapPost("/api/trade-queue/{id:int}/{action}", async (int id, string action, TradeWorkflow workflow, HttpContext http, CancellationToken cancellationToken) =>
+        await workflow.RunAsync(id, action, http.User, cancellationToken)
+            ? Results.NoContent()
+            : Results.Problem(statusCode: StatusCodes.Status409Conflict, title: $"Trade {id} cannot be given '{action}' now.",
+                detail: "Its state changed since the page loaded it. Refresh to see what it allows now."))
+    .WithSummary("Run a workflow action on a queued trade")
+    .WithTags("Trade queue");
 
 if (app.Environment.IsDevelopment())
 {

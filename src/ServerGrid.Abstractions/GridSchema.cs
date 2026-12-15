@@ -12,6 +12,14 @@ public sealed record GridSchema
     public required string RowKey { get; init; }
 
     public required IReadOnlyList<GridColumnSchema> Columns { get; init; }
+
+    /// <summary>
+    /// Values computed for each row after the source has read it (<c>Enrich</c>), e.g. the actions a workflow item
+    /// allows. They travel in each row beside the columns, under these names, but are not columns: they are never
+    /// sorted, filtered, grouped or searched, and group rows have none.
+    /// </summary>
+    public IReadOnlyList<string> Extras { get; init; } = [];
+
     /// <summary>
     /// What clients may ask for. Builders copy this from the data source when the grid is built, so it is the published,
     /// authoritative view: the normaliser rejects anything it does not allow before a source is called.

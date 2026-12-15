@@ -18,6 +18,8 @@ Interactive Server** grid. The browser only ever asks for one block of rows or g
 * **Links**: cells can link to other pages (`/traders/{traderId}`), with the id carried in rows but not shown.
 * **Pages stay in charge of presentation**: headers, formats, renderers, page-only columns (an "Actions" column) and
   page filters (a desk picker above the grid), within what the server allows.
+* **Row extras** (`Enrich`): values your code computes for each page of rows after the source reads it, e.g. the
+  actions a workflow service allows on each item, rendered as buttons. Computed per request, never cached.
 * One validated, UI-independent wire protocol ([docs/PROTOCOL.md](docs/PROTOCOL.md)), shared by both front ends.
 
 Architecture and UML diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -61,10 +63,10 @@ dashboard. On first start the API seeds 120 traders, 20 counterparties, 30 instr
 (`Seed:TradeCount`). A database from an older version of the sample (without the `traders` table) is rebuilt. From the
 dashboard:
 
-* **api**: Blazor grids at `/grids/{id}`, the desk blotter at `/blotter`, trader pages at `/traders/{id}`, the HTTP
+* **api**: Blazor grids at `/grids/{id}`, the desk blotter at `/blotter`, the trade queue at `/queue`, trader pages at `/traders/{id}`, the HTTP
   API at `/api/grids`, and an interactive API reference (Scalar) at `/scalar`, which is linked from the dashboard and
   available in Development only.
-* **web**: the Next.js + AG Grid app (the same grids, blotter and trader pages).
+* **web**: the Next.js + AG Grid app (the same grids, blotter, queue and trader pages).
 
 AG Grid Enterprise runs unlicensed, which shows a watermark and console banner. Set `NEXT_PUBLIC_AG_GRID_LICENSE_KEY`
 on the web app to remove them.
@@ -76,6 +78,7 @@ source the grid cannot query itself:
 |---|---|
 | `trades` | EF Core: LINQ over `Trade` with navigations to traders, counterparties and instruments, translated to SQL. |
 | `trades-sql` | Raw SQL through Npgsql (`ServerGrid.Sql`): one hand-written query, with filters, sorts, paging and grouping added around it. |
+| `trade-queue` | EF Core over open trades, with each trade's workflow actions from a service outside the database (`Enrich`). Never cached. |
 | `traders` | A `GridAdapter` over an existing service method with its own criteria object (see [Bespoke sources](#bespoke-sources-gridadaptert)). Its Blazor page, `TradersPage.razor`, is the plain typed page to copy. |
 
 The two trade grids have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
@@ -86,6 +89,10 @@ first. Trader names link to `/traders/{id}`.
 The **desk blotter** (`/blotter`, in both apps) is the trades grid inside a page of its own: a desk picker, a date and
 an "open trades only" box above the grid narrow it ([page filters](#page-filters)), and a page-only Details column
 shows the clicked trade.
+
+The **trade queue** (`/queue`, in both apps) lists open trades with buttons for what the workflow allows on each
+([row extras](#row-extras-enrich)). Confirm, settle or cancel a trade and it moves on; a trade over its desk's limit
+must be escalated and released first. Actions change the trade in Postgres (escalations are kept in memory only).
 
 ## Define a grid
 
@@ -340,6 +347,61 @@ return <ServerGrid gridId="trades" externalFilter={externalFilter} />;
 
 The blotter in both sample apps ([Blotter.tsx](samples/sample-web/app/blotter/Blotter.tsx),
 [BlotterPage.razor](samples/ServerGrid.Sample.Api/Components/Pages/BlotterPage.razor)) is the page to copy.
+
+### Row extras: `Enrich`
+
+Some of what a page needs about a row is not in the source: what a workflow engine allows on each item, a price from
+a pricing service, a permission check. `Enrich` computes it for each page of rows, once per page, after the source
+(or the memory cache) has read them:
+
+```csharp
+.Enrich("workflow", async (trades, context, ct) =>
+{
+    var workflow = context.Services.GetRequiredService<TradeWorkflow>(); // the request's services: scoped is fine
+    var work = await workflow.GetWorkAsync(trades, context.User, ct);  // one call for the whole page
+    return trades.Select(t => work[t.Id]);                             // one value per row, in row order
+})
+```
+
+* The value is any JSON value (a string array, a record). It travels in each row under its name, beside the columns,
+  and the schema lists it in `extras`.
+* It is not a column: it cannot be sorted, filtered, grouped or searched, and group rows have none. Filter on the
+  columns it is derived from instead (a status, a desk).
+* It runs on every request and is never cached, so it is always current and may depend on the caller
+  (`context.User`), while the rows, counts and caches stay shared.
+* Its name must differ from every column key; the grid fails at startup otherwise.
+
+Pages render it in a column of their own and run the actions themselves (an endpoint of yours, or a service call),
+then refresh the grid:
+
+```tsx
+// React: the extra is in the row data
+const customizeColumns = useCallback((columns: ColDef[]) => [...columns, {
+  colId: 'actions', headerName: 'Actions',
+  cellRenderer: ({ data, api }) => data?.workflow?.actions.map((action: string) =>
+    <button key={action} onClick={() => run(data.id, action).then(() => api.refreshServerSide())}>{action}</button>),
+}], []);
+```
+
+```razor
+@* Blazor: ask the grid for a row's extra *@
+<ServerGrid @ref="_grid" TItem="Trade" Grid="trade-queue">
+    <GridColumn Header="Actions">
+        <CellTemplate>
+            @foreach (var action in _grid.Extra<TradeWorkItem>(context, "workflow")?.Actions ?? [])
+            {
+                <button @onclick="() => RunAsync(context, action)">@action</button>
+            }
+        </CellTemplate>
+    </GridColumn>
+</ServerGrid>
+```
+
+The trade queue in both sample apps ([Queue.tsx](samples/sample-web/app/queue/Queue.tsx),
+[QueuePage.razor](samples/ServerGrid.Sample.Api/Components/Pages/QueuePage.razor), with
+[TradeQueueGrid.cs](samples/ServerGrid.Sample.Api/Grids/TradeQueueGrid.cs) and
+[TradeWorkflow.cs](samples/ServerGrid.Sample.Api/Data/TradeWorkflow.cs)) is the page to copy: trades over their
+desk's limit must be escalated before they can be confirmed, which only the workflow service knows.
 
 ### React
 

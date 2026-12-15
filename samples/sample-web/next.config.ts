@@ -9,8 +9,12 @@ const nextConfig: NextConfig = {
   // The package ships TypeScript sources (no build step yet).
   transpilePackages: ['@servergrid/ag-grid'],
   async rewrites() {
-    // The browser calls same-origin /api/grids/*; Next proxies to the API, so no CORS is needed.
-    return [{ source: '/api/grids/:path*', destination: `${apiUrl}/api/grids/:path*` }];
+    // The browser calls same-origin /api/grids/* (and the trade queue's actions); Next proxies to the API, so no CORS
+    // is needed.
+    return [
+      { source: '/api/grids/:path*', destination: `${apiUrl}/api/grids/:path*` },
+      { source: '/api/trade-queue/:path*', destination: `${apiUrl}/api/trade-queue/:path*` },
+    ];
   },
 };
 

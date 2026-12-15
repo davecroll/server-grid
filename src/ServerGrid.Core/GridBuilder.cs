@@ -51,6 +51,7 @@ public sealed class GridBuilder<T>
     private string? _policy;
     private Func<ClaimsPrincipal, IServiceProvider, string>? _partitionBy;
     private GridLimits _limits = GridLimits.Default;
+    private readonly List<GridEnricher> _enrichers = [];
 
     public GridBuilder(string id) => Id = id;
 
@@ -205,6 +206,41 @@ public sealed class GridBuilder<T>
     }
 
     /// <summary>
+    /// Adds a value to every row that the source cannot provide, computed by your code for a whole page at once, e.g.
+    /// the actions each workflow item allows, asked of a workflow service in one call:
+    /// <code>
+    /// .Enrich("actions", async (items, context, ct) =&gt;
+    /// {
+    ///     var workflow = context.Services.GetRequiredService&lt;Workflow&gt;();
+    ///     var allowed = await workflow.GetActionsAsync(items.Select(i =&gt; i.Id), context.User, ct);
+    ///     return items.Select(i =&gt; allowed[i.Id]);
+    /// })
+    /// </code>
+    /// Return one value per row, in row order; anything JSON can carry. The value travels in each row under
+    /// <paramref name="name"/> (React: <c>data.actions</c>; Blazor: <c>grid.Extra&lt;T&gt;(row, "actions")</c>), but it is
+    /// not a column: it cannot be sorted, filtered, grouped or searched, and group rows have none. It runs after the
+    /// source (and after the memory cache) on every request, never cached, so it may depend on the caller. Resolve
+    /// services from <see cref="GridContext.Services"/> (the request's) rather than the configuration's constructor:
+    /// they may then be scoped, and may depend on the grids themselves.
+    /// </summary>
+    /// <remarks>Return <c>items.Select(...)</c>; for a list or an array, give the value type: <c>Enrich&lt;string[]&gt;(...)</c>.</remarks>
+    public GridBuilder<T> Enrich<TValue>(string name, Func<IReadOnlyList<T>, GridContext, CancellationToken, Task<IEnumerable<TValue>>> compute)
+    {
+        _enrichers.Add(new GridEnricher(name, async (rows, context, ct) => Box(await compute(Typed(rows), context, ct))));
+        return this;
+    }
+
+    /// <summary>As above, computed without awaiting anything.</summary>
+    public GridBuilder<T> Enrich<TValue>(string name, Func<IReadOnlyList<T>, GridContext, IEnumerable<TValue>> compute)
+    {
+        _enrichers.Add(new GridEnricher(name, (rows, context, _) => ValueTask.FromResult(Box(compute(Typed(rows), context)))));
+        return this;
+    }
+
+    private static IReadOnlyList<T> Typed(IReadOnlyList<object> rows) => rows as IReadOnlyList<T> ?? rows.Cast<T>().ToList();
+    private static IReadOnlyList<object?> Box<TValue>(IEnumerable<TValue> values) => values.Select(v => (object?)v).ToList();
+
+    /// <summary>
     /// Wraps the source (logging, latency, ...). Decorators apply in the order added, to the source itself: when the
     /// grid is cached in memory, the cache sits on top of them.
     /// </summary>
@@ -278,6 +314,8 @@ public sealed class GridBuilder<T>
             Limits = _limits,
         };
         foreach (var column in linqColumns) column.Schema = schema.GetColumn(column.Key);
+        ValidateExtras(linqColumns);
+        schema = schema with { Extras = _enrichers.Select(e => e.Name).ToList() };
 
         return new GridDefinition
         {
@@ -290,7 +328,23 @@ public sealed class GridBuilder<T>
             RequiresAuthentication = _requiresAuthentication,
             AuthorizationPolicy = _policy,
             CreateMemoryCache = canLoadAll ? options => InMemoryGridDataSource<T>.Over(source, map, options, sourceCache) : null,
+            Enrichers = _enrichers.ToList(),
         };
+    }
+
+    /// <summary>An extra travels in the row beside the columns, so its name must be its own.</summary>
+    private void ValidateExtras(IReadOnlyList<LinqGridColumn<T>> columns)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var enricher in _enrichers)
+        {
+            if (columns.FirstOrDefault(c => string.Equals(c.Key, enricher.Name, StringComparison.OrdinalIgnoreCase)) is { } column)
+                throw new InvalidOperationException($"Grid '{Id}': Enrich(\"{enricher.Name}\") has the name of column '{column.Key}'. Give the extra a name of its own.");
+            if (enricher.Name.StartsWith("__", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Grid '{Id}': Enrich(\"{enricher.Name}\"): names starting with \"__\" are reserved.");
+            if (!names.Add(enricher.Name))
+                throw new InvalidOperationException($"Grid '{Id}' has two extras named '{enricher.Name}'.");
+        }
     }
 
     /// <summary>The configured columns plus an auxiliary column for each <c>LinkTo</c> value that is not already a column.</summary>
