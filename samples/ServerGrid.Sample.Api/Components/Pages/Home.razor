@@ -1,37 +1,33 @@
 @page "/"
-@inject IGridRegistry Registry
 @inject IConfiguration Configuration
 
-<PageTitle>ServerGrid sample</PageTitle>
+@* The examples: one page each, led by how its grid reads its data. *@
+<PageTitle>ServerGrid examples · Blazor</PageTitle>
 
 <div class="home">
-    <h1>ServerGrid sample</h1>
+    <h1>ServerGrid examples</h1>
     <p>
-        The same trades grid twice: once over EF Core, once over raw SQL through ADO.NET. Both run every operation in
-        Postgres, unless <code>Grids:MemoryCache</code> (appsettings.json) holds them in memory. Quick search always
-        runs in Postgres and finds trader names, typos allowed (try "Mia Jonson"), closest first. The traders grid shows
-        a hand-written adapter over a service the grid cannot query itself. Each grid is also available as an AG Grid
-        in the Next.js app.
+        Grids defined once in .NET and shown with Blazor (this app, Interactive Server: rows are rendered on the server
+        and only HTML diffs cross the wire) or AG Grid. The data is generated trades in Postgres.
     </p>
-    <p>
-        <a href="blotter">Desk blotter →</a> The trades grid narrowed by the page's own controls (desk, date, open
-        trades only), with a page-only Details column.
-    </p>
-    <p>
-        <a href="queue">Trade queue →</a> Open trades with workflow buttons computed by a service outside the database,
-        for each page of rows.
-    </p>
+
     <ul class="grid-list">
-        @foreach (var id in Registry.GridIds.Order())
+        @foreach (var example in Examples.All)
         {
-            var grid = Registry.Find(id)!;
+            var path = example.Path.TrimStart('/');
             <li>
-                <a class="title" href="@GridFrame.PagePath(id)">@(grid.Schema.Title ?? id)</a>
-                <span class="description">@Describe(id)</span>
-                @if (WebUrl is not null)
-                {
-                    <a class="alt" href="@($"{WebUrl}/{GridFrame.PagePath(id)}")" target="_blank">AG Grid version ↗</a>
-                }
+                <span class="data-access">@example.DataAccess</span>
+                <a class="title" href="@path">@example.Title</a>
+                <code class="id">@example.GridId</code>
+                <span class="description">@example.DataAccessDetail</span>
+                <span class="uses">Also shows @string.Join(" · ", example.Features)</span>
+                <span class="links">
+                    <a href="@path">Blazor →</a>
+                    @if (WebUrl is not null)
+                    {
+                        <a href="@($"{WebUrl}{example.Path}")">AG Grid ↗</a>
+                    }
+                </span>
             </li>
         }
     </ul>
@@ -39,15 +35,4 @@
 
 @code {
     private string? WebUrl => Configuration["WEB_URL"]?.TrimEnd('/');
-
-    private string Describe(string id) => (id, Configuration.GetValue<bool>("Grids:MemoryCache")) switch
-    {
-        ("trades", false) => "EF Core: LINQ translated to SQL.",
-        ("trades", true) => "EF Core, held in memory (reloaded every 5 minutes); quick search in Postgres.",
-        ("trades-sql", false) => "Raw SQL through Npgsql (ServerGrid.Sql): filters, sorts and groups added around one query.",
-        ("trades-sql", true) => "Raw SQL through Npgsql, held in memory (reloaded every 5 minutes); quick search in Postgres.",
-        ("traders", _) => "A GridAdapter over an existing service method: the grid's filters, sort and paging become its criteria.",
-        ("trade-queue", _) => "Open trades, with the actions a workflow service allows on each (Enrich). Opens the queue page, with a button per action.",
-        _ => "",
-    };
 }

@@ -1,28 +1,24 @@
 import Link from 'next/link';
-import { BLAZOR_URL, getSchema, listGrids, SAMPLE_GRIDS } from '@/lib/api';
+import { getSchema } from '@/lib/api';
+import { exampleAt } from '@/lib/examples';
+import { ExampleHeader } from '../../examples/ExampleHeader';
 import { GridView } from './GridView';
 
+/** Any registered grid on a plain page: the columns, filters, sorting, grouping and search its definition allows. */
 export default async function GridPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [schema, grids] = await Promise.all([getSchema(id), listGrids()]);
-  const others = grids.ok ? grids.data : Object.keys(SAMPLE_GRIDS).map((gridId) => ({ id: gridId, title: gridId }));
+  const path = `/grids/${encodeURIComponent(id)}`;
+  const schema = await getSchema(id);
 
   return (
     <div className="grid-page">
-      <nav className="grid-nav" aria-label="Grids">
-        {others.map((g) => (
-          <Link key={g.id} href={`/grids/${encodeURIComponent(g.id)}`} className={g.id === id ? 'active' : undefined}>
-            {g.title ?? g.id} <code>{g.id}</code>
-          </Link>
-        ))}
-        {BLAZOR_URL && (
-          <a className="blazor-link" href={`${BLAZOR_URL}/grids/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer">
-            Blazor version ↗
-          </a>
-        )}
-      </nav>
-      {SAMPLE_GRIDS[id] && <p className="grid-desc">{SAMPLE_GRIDS[id]}</p>}
-
+      {exampleAt(path) ? (
+        <ExampleHeader path={path} />
+      ) : (
+        <p className="example-crumbs">
+          <Link href="/">Examples</Link> / <code>{id}</code>
+        </p>
+      )}
       {schema.ok ? (
         <GridView key={id} gridId={id} initialSchema={schema.data} />
       ) : (

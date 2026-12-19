@@ -120,6 +120,41 @@ code {
   color: var(--muted);
 }
 
+.data-access {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e8eefc;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.grid-card-uses {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.page h2 {
+  margin: 32px 0 4px;
+  font-size: 18px;
+}
+
+.example-header p {
+  margin: 0 0 4px;
+}
+
+.example-crumbs {
+  font-weight: 600;
+}
+
+.example-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .grid-card-links {
   display: flex;
   gap: 16px;
@@ -147,37 +182,6 @@ code {
   gap: 8px;
 }
 
-.grid-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.grid-nav a {
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.grid-nav a code {
-  color: var(--muted);
-  margin-left: 4px;
-}
-
-.grid-nav a.active {
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.grid-nav .blazor-link {
-  margin-left: auto;
-  color: var(--accent);
-}
-
 .grid-desc {
   margin: 0;
   color: var(--muted);
@@ -188,7 +192,7 @@ code {
   min-height: 420px;
 }
 
-/* Blotter: the page's own filters, and its Details column */
+/* Page filters example: the page's own filters, its search box and Details column */
 .page-filters {
   display: flex;
   flex-wrap: wrap;
@@ -211,6 +215,27 @@ code {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
+}
+
+.page-search {
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 12px;
+  min-width: 260px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+/* The grid's toolbar restyled from the page: custom properties for the common things, and a plain class rule (no
+   !important) wins over the component's defaults. */
+.filters-grid {
+  --sg-accent: #0f766e;
+  --sg-radius: 999px;
+}
+.filters-grid .sg-title {
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .row-details {

@@ -1,56 +1,37 @@
 import Link from 'next/link';
-import { API_URL, BLAZOR_URL, gridPagePath, listGrids, SAMPLE_GRIDS } from '@/lib/api';
+import { API_URL, BLAZOR_URL } from '@/lib/api';
+import { EXAMPLES } from '@/lib/examples';
 
-export default async function HomePage() {
-  const grids = await listGrids();
-
+/** The examples: one page each, led by how its grid reads its data. */
+export default function HomePage() {
   return (
     <div className="page">
-      <h1>Grids</h1>
+      <h1>ServerGrid examples</h1>
       <p className="lead">
-        Each grid is served by the ASP.NET API at <code>{API_URL}</code>. The browser talks to it through this app&apos;s{' '}
-        <code>/api/grids</code> proxy.
+        Grids defined once in .NET and shown with AG Grid (this app) or Blazor. Every request goes to the ASP.NET API at{' '}
+        <code>{API_URL}</code> through this app&apos;s <code>/api/grids</code> proxy. The data is generated trades in
+        Postgres.
       </p>
 
-      <p>
-        <Link href="/blotter">Desk blotter →</Link> The trades grid narrowed by the page&apos;s own controls (desk, date,
-        open trades only), with a page-only Details column.
-      </p>
-      <p>
-        <Link href="/queue">Trade queue →</Link> Open trades with workflow buttons computed by a service outside the
-        database, for each page of rows.
-      </p>
-
-      {!grids.ok ? (
-        <div className="error-box" role="alert">
-          <strong>Could not load the grid list.</strong>
-          <p>{grids.message}</p>
-        </div>
-      ) : grids.data.length === 0 ? (
-        <p className="muted">The API has no grids registered.</p>
-      ) : (
-        <ul className="grid-list">
-          {grids.data.map((grid) => (
-            <li key={grid.id} className="grid-card">
-              <div className="grid-card-head">
-                <Link href={gridPagePath(grid.id)} className="grid-card-title">
-                  {grid.title ?? grid.id}
-                </Link>
-                <code className="grid-id">{grid.id}</code>
-              </div>
-              {SAMPLE_GRIDS[grid.id] && <p className="grid-card-desc">{SAMPLE_GRIDS[grid.id]}</p>}
-              <div className="grid-card-links">
-                <Link href={gridPagePath(grid.id)}>Open with AG Grid →</Link>
-                {BLAZOR_URL && (
-                  <a href={`${BLAZOR_URL}${gridPagePath(grid.id)}`} target="_blank" rel="noreferrer">
-                    Blazor version ↗
-                  </a>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="grid-list">
+        {EXAMPLES.map((example) => (
+          <li key={example.path} className="grid-card">
+            <div className="grid-card-head">
+              <span className="data-access">{example.dataAccess}</span>
+              <Link href={example.path} className="grid-card-title">
+                {example.title}
+              </Link>
+              <code className="grid-id">{example.gridId}</code>
+            </div>
+            <p className="grid-card-desc">{example.dataAccessDetail}</p>
+            <p className="grid-card-uses">Also shows {example.features.join(' · ')}</p>
+            <div className="grid-card-links">
+              <Link href={example.path}>AG Grid →</Link>
+              {BLAZOR_URL && <a href={`${BLAZOR_URL}${example.path}`}>Blazor ↗</a>}
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

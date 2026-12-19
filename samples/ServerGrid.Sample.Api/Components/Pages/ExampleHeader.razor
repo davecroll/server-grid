@@ -1,0 +1,29 @@
+@inject IConfiguration Configuration
+
+@* The title of an example, how its grid reads its data, what else it shows, and where its source is. *@
+<header class="example-header">
+    @if (Examples.At(Path) is { } example)
+    {
+        <p class="crumbs"><a href="">Examples</a> / <span class="data-access">@example.DataAccess</span> @example.Title</p>
+        <p>@example.DataAccessDetail Also shows @string.Join(" · ", example.Features).</p>
+        <p class="meta">
+            Grid <code>@example.GridId</code> ·
+            Source @string.Join(", ", example.Sources.Select(s => s.Split('/').Last()))
+            @if (WebUrl is not null)
+            {
+                <text> · </text><a href="@($"{WebUrl}{example.Path}")">AG Grid version ↗</a>
+            }
+        </p>
+    }
+    else
+    {
+        <p class="crumbs"><a href="">Examples</a> / <code>@Path</code></p>
+    }
+</header>
+
+@code {
+    /// <summary>The page's path, as in <see cref="Examples"/>.</summary>
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+
+    private string? WebUrl => Configuration["WEB_URL"]?.TrimEnd('/');
+}

@@ -1,18 +1,18 @@
-@page "/queue"
+@page "/examples/row-extras"
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
 @inject TradeWorkflow Workflow
 
 @*
-    Open trades with workflow buttons. The rows come from the database; each row's actions come from the grid's
-    "workflow" extra, computed by TradeWorkflow for every page of rows. Actions run in-process, then the grid reloads.
+    Row extras: the rows come from the database; each row's actions come from the grid's "workflow" extra, computed by
+    TradeWorkflow for every page of rows (TradeQueueGrid.cs). Actions run in-process, then the grid reloads.
 *@
-<PageTitle>Trade queue</PageTitle>
+<PageTitle>Row extras · ServerGrid examples</PageTitle>
 
-<GridFrame GridId="trade-queue">
+<ExampleFrame Path="/examples/row-extras">
     <p class="queue-desc">
-        The buttons come from a workflow service, not the query: trades over their desk's risk limit must be escalated
-        before they can be confirmed, and escalations live only in that service.
+        Try it: a trade over its desk's limit must be escalated, then released, before it can be confirmed. The
+        escalation is kept only by the workflow service, yet the row's buttons follow it.
     </p>
     @if (_message is not null)
     {
@@ -21,7 +21,7 @@
         </p>
     }
 
-    <ServerGrid @ref="_grid" TItem="Trade" Grid="trade-queue" Height="calc(100vh - 11rem)">
+    <ServerGrid @ref="_grid" TItem="Trade" Grid="trade-queue" Height="calc(100vh - 13rem)">
         <GridColumn Header="Held because" Width="220">
             <CellTemplate>@Work(context)?.Hold</CellTemplate>
         </GridColumn>
@@ -34,7 +34,7 @@
             </CellTemplate>
         </GridColumn>
     </ServerGrid>
-</GridFrame>
+</ExampleFrame>
 
 @code {
     private ServerGrid<Trade> _grid = null!;

@@ -48,6 +48,14 @@ export interface UseServerGridOptions {
   renderLink?: RenderLink;
   /** Locale for number formats in cells and the row count. Default 'en-US' (the same on the server and in the browser). */
   locale?: string;
+  /**
+   * The quick-search text, when the page keeps it (in the URL, in its own state): pass it with
+   * `onQuickSearchChange`. The grid searches for it after the debounce. Leave it out and the hook keeps the text
+   * itself (`quickSearch`/`setQuickSearch`, which `GridSearch` and `useGridSearch` use).
+   */
+  quickSearch?: string;
+  /** Called with every change of the search text: a search box (`GridSearch`), or "Clear filters" emptying it. */
+  onQuickSearchChange?: (value: string) => void;
   /** Quick-search debounce. Default 300 ms. */
   quickSearchDebounceMs?: number;
   /**
@@ -69,14 +77,19 @@ export interface UseServerGridOptions {
 export type ServerGridAgGridProps = GridOptions;
 
 export interface UseServerGridResult {
+  /** The grid's id, as passed in. */
+  gridId: string;
+  /** The `locale` option: for the row count and number formats. */
+  locale: string | undefined;
   schema: GridSchema | null;
   /** Schema load error, or the last row-load error (cleared by the next successful load). */
   error: unknown;
   /** True while the schema is loading. */
   loading: boolean;
   gridProps: ServerGridAgGridProps;
-  /** Current quick-search input text (applied after the debounce). */
+  /** Current quick-search text (applied after the debounce): the `quickSearch` option when the page owns it. */
   quickSearch: string;
+  /** Sets the search text; when the page owns it, this calls `onQuickSearchChange` instead. */
   setQuickSearch: (value: string) => void;
   api: GridApi | null;
   client: ServerGridClient;
@@ -154,9 +167,16 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
 
   const schema = schemaState.gridId === gridId ? schemaState.schema : matchingInitial;
 
-  // Quick search: the input value is state; the applied value lives in a ref the datasource reads per request.
-  const [quickSearch, setQuickSearch] = useState('');
-  const appliedQuickSearch = useRef('');
+  // Quick search: the text is the page's (the quickSearch option) or the hook's state; the applied value lives in a
+  // ref the datasource reads per request. A page's starting text applies from the first load.
+  const controlledSearch = options.quickSearch !== undefined;
+  const [ownQuickSearch, setOwnQuickSearch] = useState('');
+  const quickSearch = controlledSearch ? (options.quickSearch ?? '') : ownQuickSearch;
+  const appliedQuickSearch = useRef(quickSearch.trim());
+  const setQuickSearch = useCallback((value: string) => {
+    if (latest.current.quickSearch === undefined) setOwnQuickSearch(value);
+    latest.current.onQuickSearchChange?.(value);
+  }, []);
   const [api, setApi] = useState<GridApi | null>(null);
   const apiRef = useRef<GridApi | null>(null);
 
@@ -175,12 +195,12 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
   const [rowsError, setRowsError] = useState<unknown>(undefined);
   const [filterActive, setFilterActive] = useState(false);
 
-  // Another grid: its view starts afresh (the search box too).
+  // Another grid: its view starts afresh, and so does the search text unless the page owns it.
   useEffect(() => {
     setRowCount(undefined);
     setRowsError(undefined);
-    setQuickSearch('');
-    appliedQuickSearch.current = '';
+    setOwnQuickSearch('');
+    appliedQuickSearch.current = (latest.current.quickSearch ?? '').trim();
   }, [gridId]);
 
   const getQuickSearch = useCallback(() => appliedQuickSearch.current, []);
@@ -313,19 +333,23 @@ export function useServerGrid(options: UseServerGridOptions): UseServerGridResul
     if (gridApi && !gridApi.isDestroyed()) gridApi.refreshServerSide({ purge: true });
   }, []);
 
+  const quickSearchRef = useRef(quickSearch);
+  quickSearchRef.current = quickSearch;
   const clearFilters = useCallback(() => {
     const gridApi = apiRef.current;
     const hadQuickSearch = appliedQuickSearch.current !== '';
     appliedQuickSearch.current = '';
-    setQuickSearch('');
+    if (quickSearchRef.current !== '') setQuickSearch('');
     if (!gridApi || gridApi.isDestroyed()) return;
     const hadFilters = Object.keys(gridApi.getFilterModel() ?? {}).length > 0;
     // setFilterModel triggers a reload that already picks up the cleared quick search.
     if (hadFilters) gridApi.setFilterModel(null);
     else if (hadQuickSearch) gridApi.refreshServerSide({ purge: true });
-  }, []);
+  }, [setQuickSearch]);
 
   return {
+    gridId,
+    locale,
     schema,
     error: schemaState.gridId === gridId && schemaState.error ? schemaState.error : rowsError,
     loading: !schema && !(schemaState.gridId === gridId && schemaState.error),

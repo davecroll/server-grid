@@ -2,7 +2,15 @@
 
 import type { ColDef, ICellRendererParams } from 'ag-grid-community';
 import { allOf, type GridSchema } from '@servergrid/ag-grid';
-import { registerServerGridModules, ServerGrid } from '@servergrid/ag-grid/react';
+import {
+  GridClearFilters,
+  GridSearch,
+  GridStatus,
+  GridTitle,
+  registerServerGridModules,
+  ServerGrid,
+  useServerGrid,
+} from '@servergrid/ag-grid/react';
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 
@@ -11,24 +19,19 @@ registerServerGridModules(process.env.NEXT_PUBLIC_AG_GRID_LICENSE_KEY);
 type TradeRow = Record<string, unknown>;
 
 /**
- * The trades grid narrowed by the page's own controls (desk, date, open trades only), with a page-only "Details"
- * column. The grid's column filters, sorting, grouping and search still work within what the page picked.
+ * Page filters and the grid's parts laid out by the page, over the trades grid:
+ * - the page's own controls (desk, date, open trades only) narrow the grid through `externalFilter`;
+ * - the grid's search box (`GridSearch`) sits with them, and the toolbar keeps the other parts;
+ * - a page-only "Details" column, and no desk column (the page picks the desk);
+ * - the toolbar restyled from the page's CSS (`.filters-grid` in globals.css).
  */
-export function Blotter({ initialSchema, desks }: { initialSchema: GridSchema; desks: string[] }) {
+export function PageFiltersExample({ initialSchema, desks }: { initialSchema: GridSchema; desks: string[] }) {
   const [desk, setDesk] = useState(desks[0] ?? '');
   const [from, setFrom] = useState('');
   const [openOnly, setOpenOnly] = useState(false);
   const [selected, setSelected] = useState<TradeRow | null>(null);
 
-  // ANDed with the grid's own filters on every request. A new object each render is fine: the grid reloads only
-  // when the filter's value changes.
-  const externalFilter = allOf([
-    desk ? { type: 'set', column: 'desk', values: [desk] } : null,
-    from ? { type: 'condition', column: 'tradeDate', operator: 'greaterThanOrEqual', value: from } : null,
-    openOnly ? { type: 'set', column: 'status', values: ['Settled', 'Cancelled'], exclude: true } : null,
-  ]);
-
-  // A page-only column first, and no desk column (the page picks the desk). Stable: setSelected never changes.
+  // A page-only column first, and no desk column. Stable: setSelected never changes.
   const customizeColumns = useCallback(
     (columns: ColDef[]): ColDef[] => [
       {
@@ -48,9 +51,24 @@ export function Blotter({ initialSchema, desks }: { initialSchema: GridSchema; d
     [],
   );
 
+  // The grid, made here so its parts can go anywhere on the page. The external filter is ANDed with the grid's own
+  // filters on every request; a new object each render is fine, the grid reloads only when its value changes.
+  const grid = useServerGrid({
+    gridId: 'trades',
+    initialSchema,
+    customizeColumns,
+    renderLink: (link) => <Link {...link} />,
+    externalFilter: allOf([
+      desk ? { type: 'set', column: 'desk', values: [desk] } : null,
+      from ? { type: 'condition', column: 'tradeDate', operator: 'greaterThanOrEqual', value: from } : null,
+      openOnly ? { type: 'set', column: 'status', values: ['Settled', 'Cancelled'], exclude: true } : null,
+    ]),
+  });
+
   return (
-    <div className="grid-page">
+    <>
       <form className="page-filters" onSubmit={(e) => e.preventDefault()}>
+        <GridSearch grid={grid} className="page-search" placeholder="Search traders…" />
         <label>
           Desk
           <select value={desk} onChange={(e) => setDesk(e.target.value)}>
@@ -78,14 +96,17 @@ export function Blotter({ initialSchema, desks }: { initialSchema: GridSchema; d
         </p>
       )}
       <ServerGrid
-        gridId="trades"
-        initialSchema={initialSchema}
-        title={`${desk} blotter`}
-        externalFilter={externalFilter}
-        customizeColumns={customizeColumns}
-        renderLink={(link) => <Link {...link} />}
+        grid={grid}
+        className="filters-grid"
         height="100%"
+        toolbar={(g) => (
+          <>
+            <GridTitle grid={g}>Trades · {desk}</GridTitle>
+            <GridStatus grid={g} />
+            <GridClearFilters grid={g} />
+          </>
+        )}
       />
-    </div>
+    </>
   );
 }

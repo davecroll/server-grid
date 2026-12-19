@@ -1,0 +1,7 @@
+.sg-btn {
+    height: var(--sg-control-height, 28px); padding: 0 10px; font: inherit; font-size: 12.5px; cursor: pointer;
+    border: 1px solid var(--sg-control-border, #c4c4c4); border-radius: var(--sg-control-radius, 4px);
+    background: var(--sg-bg, #fff); color: var(--sg-fg, #1f1f1f);
+}
+.sg-btn:hover:not(:disabled) { background: #f0f0f0; }
+.sg-btn:disabled { color: #a8a8a8; cursor: default; }

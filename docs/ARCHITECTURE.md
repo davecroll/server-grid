@@ -655,10 +655,32 @@ classDiagram
         +float RowHeight
         +string Height
         +EventCallback~TItem~ OnRowClick
+        +GridHandle? Handle
+        +RenderFragment? Toolbar
+        +string? QuickSearch
         +RefreshAsync(bool scrollToTop)
         +ScrollToRowAsync(int)
         +Extra~T~(TItem row, string name) T?
     }
+    class IServerGrid {
+        <<interface>>
+        +string QuickSearchText
+        +SetQuickSearchAsync(string?)
+        +ClearFiltersAsync()
+        +string StatusText
+        +event Changed
+    }
+    class GridHandle
+    class GridPart {
+        <<abstract>>
+        +IServerGrid? Grid
+    }
+    ServerGrid~TItem~ ..|> IServerGrid
+    GridHandle ..|> IServerGrid : forwards to its grid
+    GridPart <|-- GridSearch
+    GridPart <|-- GridStatus
+    GridPart <|-- GridClearFilters
+    GridPart ..> IServerGrid : cascaded, or Grid = handle
     class GridColumn~TItem~ {
         <<component>>
         +string? Key
@@ -694,6 +716,15 @@ on every request; it is compared by `ToKey()`, so a page may build a new one on 
 leaves out the column's own filter itself and sends `IncludeOwnFilter`, so a page filter on that column still applies.
 It calls the same `GridDefinition` as the HTTP endpoints, so validation, partitioning and caching are shared.
 
+The toolbar is made of parts (`GridSearch`, `GridStatus`, `GridClearFilters`), components that work on an
+`IServerGrid`. Inside the grid they receive it as a cascading value (the grid cascades itself); a page's `<Toolbar>`
+replaces the default ones. Outside the grid they are given a `GridHandle` the page created and also gave the grid
+(`Handle`): as with QuickGrid's `PaginationState`, the handle exists before the grid has rendered, so nothing waits
+for `@ref`. The grid raises `Changed` after each render; parts outside it re-render then. Each part has its own
+isolated CSS, reading the grid's custom properties with fallbacks, so it looks the same inside or outside the grid.
+The search text is the grid's alone: a part sets it through `SetQuickSearchAsync`, which debounces and reports it
+through `QuickSearchChanged` for a page that binds it.
+
 ## @servergrid/ag-grid
 
 ```mermaid
@@ -711,7 +742,13 @@ flowchart LR
 The React hook builds AG Grid's column definitions from the schema, lays `columnOverrides` over them, and lets the page
 rewrite the list with `customizeColumns`. `narrowToSchema` then keeps every column within the schema: a schema column
 can lose sorting, filtering, grouping or aggregation but not gain them, and a column the schema lacks is display-only.
-`externalFilter` is ANDed into every rows and value-list query; the hook reloads when its JSON changes. The options that
+`externalFilter` is ANDed into every rows and value-list query; the hook reloads when its JSON changes.
+The `ServerGrid` component is the hook plus a view: given a `grid` the page made with `useServerGrid`, it uses that
+one instead, so the page can place the toolbar's parts (`GridSearch`, `GridStatus`, `GridClearFilters`, `GridTitle`;
+`useGridSearch` for a box of its own) anywhere; its default toolbar (`GridToolbar`) is made of the same parts. The
+search text lives in the hook (or in the page, with `quickSearch`), and a ref holds the debounced value the datasource
+reads. The default styles (`serverGridCss`) are rendered in a `<style>` element with every selector in `:where()`.
+ The options that
 tie AG Grid to the server (row model, datasource, column definitions, row ids) belong to the hook; everything else
 merges through `gridOptions`.
 

@@ -8,18 +8,19 @@
             @if (ShowToolbar)
             {
                 <div class="sg-toolbar">
-                    @if (EffectiveTitle is not null)
+                    @if (Toolbar is not null)
                     {
-                        <span class="sg-title">@EffectiveTitle</span>
+                        @Toolbar
                     }
-                    @if (CanQuickSearch)
+                    else
                     {
-                        <label class="sg-search">
-                            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-                            <input type="search" placeholder="@SearchPlaceholder" aria-label="@SearchPlaceholder" value="@_quickSearchInput" @oninput="OnQuickSearchInput" />
-                        </label>
+                        @if (EffectiveTitle is not null)
+                        {
+                            <span class="sg-title">@EffectiveTitle</span>
+                        }
+                        <GridSearch Placeholder="@SearchPlaceholder" />
+                        <GridClearFilters />
                     }
-                    <button type="button" class="sg-btn" disabled="@(!HasActiveFilters)" @onclick="ClearAllFiltersAsync">Clear filters</button>
                     <button type="button" class="sg-btn" disabled="@(_sorts.Count == 0)" @onclick="ClearSortAsync">Clear sort</button>
                     <div class="sg-menu-anchor">
                         <button type="button" class="sg-btn @(_columnChooserOpen ? "sg-btn-open" : "")" disabled="@(!Authorized)" @onclick="ToggleColumnChooser">
@@ -42,13 +43,10 @@
                         }
                     </div>
                     <span class="sg-spacer"></span>
-                    <span class="sg-status-inline">
-                        @if (_pendingLoads > 0)
-                        {
-                            <span class="sg-spinner" aria-label="Loading"></span>
-                        }
-                        @StatusText
-                    </span>
+                    @if (Toolbar is null)
+                    {
+                        <GridStatus />
+                    }
                     @ToolbarContent
                 </div>
             }

@@ -1,8 +1,15 @@
 .home { max-width: 860px; margin: 32px auto; padding: 0 20px; }
 .home h1 { font-size: 22px; margin: 0 0 8px; }
-.home p { color: #555; line-height: 1.5; }
+.home p { color: #555; line-height: 1.5; margin: 0 0 8px; }
 .grid-list { list-style: none; padding: 0; display: grid; gap: 10px; }
-.grid-list li { background: #fff; border: 1px solid #e3e3e3; border-radius: 8px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.grid-list li { background: #fff; border: 1px solid #e3e3e3; border-radius: 8px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .title { font-weight: 600; color: #1a56db; text-decoration: none; }
-.description { color: #666; font-size: 13px; flex: 1; }
-.alt { font-size: 13px; color: #555; }
+.id { color: #888; font-size: 12px; }
+.description { color: #555; font-size: 13px; flex-basis: 100%; }
+.uses { color: #888; font-size: 12.5px; flex-basis: 100%; }
+.links { display: flex; gap: 14px; font-size: 13px; }
+.links a { color: #1a56db; text-decoration: none; }
+.data-access {
+    display: inline-block; padding: 1px 8px; border-radius: 999px; background: #e8eefc; color: #1e3a8a;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+}

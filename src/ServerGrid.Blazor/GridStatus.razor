@@ -1,0 +1,10 @@
+@inherits GridPart
+
+@* The grid's row count ("12 of 1,234 rows (filtered)"), with a spinner while rows load. *@
+<span class="@CssClass("sg-status-inline")" @attributes="OtherAttributes">
+    @if (Target is { IsLoading: true })
+    {
+        <span class="sg-spinner" aria-label="Loading"></span>
+    }
+    @Target?.StatusText
+</span>

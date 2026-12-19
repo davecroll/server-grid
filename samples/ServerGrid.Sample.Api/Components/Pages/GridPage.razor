@@ -8,7 +8,7 @@
 <GridFrame GridId="@Id">
     @if (Registry.Find(Id)?.RowType == typeof(Trade))
     {
-        <ServerGrid TItem="Trade" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30">
+        <ServerGrid TItem="Trade" Grid="@Id" Height="calc(100vh - 10rem)" RowHeight="30">
             <GridColumn Property="@(t => t.Side)">
                 <CellTemplate>
                     <span class="side side-@context.Side.ToString().ToLowerInvariant()">@context.Side</span>
@@ -23,7 +23,7 @@
     }
     else
     {
-        <ServerGrid TItem="object" Grid="@Id" Height="calc(100vh - 7rem)" RowHeight="30" />
+        <ServerGrid TItem="object" Grid="@Id" Height="calc(100vh - 10rem)" RowHeight="30" />
     }
 </GridFrame>
 

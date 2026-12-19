@@ -16,8 +16,9 @@ Interactive Server** grid. The browser only ever asks for one block of rows or g
 * **Quick search** out of the box ("contains" on text columns), or your own search on the source, written in its
   language (a LINQ expression, SQL), e.g. Postgres trigram similarity so misspelled names are found, closest first.
 * **Links**: cells can link to other pages (`/traders/{traderId}`), with the id carried in rows but not shown.
-* **Pages stay in charge of presentation**: headers, formats, renderers, page-only columns (an "Actions" column) and
-  page filters (a desk picker above the grid), within what the server allows.
+* **Pages stay in charge of presentation**: headers, formats, renderers, page-only columns (an "Actions" column),
+  page filters (a desk picker above the grid) and the toolbar's parts (the search box anywhere on the page), within
+  what the server allows.
 * **Row extras** (`Enrich`): values your code computes for each page of rows after the source reads it, e.g. the
   actions a workflow service allows on each item, rendered as buttons. Computed per request, never cached.
 * One validated, UI-independent wire protocol ([docs/PROTOCOL.md](docs/PROTOCOL.md)), shared by both front ends.
@@ -63,36 +64,28 @@ dashboard. On first start the API seeds 120 traders, 20 counterparties, 30 instr
 (`Seed:TradeCount`). A database from an older version of the sample (without the `traders` table) is rebuilt. From the
 dashboard:
 
-* **api**: Blazor grids at `/grids/{id}`, the desk blotter at `/blotter`, the trade queue at `/queue`, trader pages at `/traders/{id}`, the HTTP
-  API at `/api/grids`, and an interactive API reference (Scalar) at `/scalar`, which is linked from the dashboard and
-  available in Development only.
-* **web**: the Next.js + AG Grid app (the same grids, blotter, queue and trader pages).
+* **api**: the Blazor examples (home page `/`), trader pages at `/traders/{id}`, the HTTP API at `/api/grids`, and an
+  interactive API reference (Scalar) at `/scalar`, which is linked from the dashboard and available in Development only.
+* **web**: the same examples with React and AG Grid, each linking to its Blazor version and back.
 
 AG Grid Enterprise runs unlicensed, which shows a watermark and console banner. Set `NEXT_PUBLIC_AG_GRID_LICENSE_KEY`
 on the web app to remove them.
 
-The sample registers the same trades grid twice, to show both ways of querying a database, and a third grid over a
-source the grid cannot query itself:
+Both home pages list the same examples, one page each, led by how its grid reads its data. Each page says what else it
+shows off and where its source is, and links to its version in the other app. The lists are
+`samples/sample-web/lib/examples.ts` and `samples/ServerGrid.Sample.Api/Components/Examples.cs`.
 
-| Grid | Source |
-|---|---|
-| `trades` | EF Core: LINQ over `Trade` with navigations to traders, counterparties and instruments, translated to SQL. |
-| `trades-sql` | Raw SQL through Npgsql (`ServerGrid.Sql`): one hand-written query, with filters, sorts, paging and grouping added around it. |
-| `trade-queue` | EF Core over open trades, with each trade's workflow actions from a service outside the database (`Enrich`). Never cached. |
-| `traders` | A `GridAdapter` over an existing service method with its own criteria object (see [Bespoke sources](#bespoke-sources-gridadaptert)). Its Blazor page, `TradersPage.razor`, is the plain typed page to copy. |
+| Data access | Example | Also shows |
+|---|---|---|
+| EF Core | **Trades** (`/grids/trades`): LINQ over `Trade` and its navigations to traders, counterparties and instruments, translated to SQL. | Column filters and value lists, sorting, grouping and aggregation (AG Grid), quick search by trigram similarity, links to trader pages, the memory cache. |
+| EF Core | **Page filters and a search box placed by the page** (`/examples/page-filters`): the trades grid. | [Page filters](#page-filters) (desk, date, open only), the grid's [search box placed among them](#toolbar-and-search), a toolbar laid out and restyled by the page, a page-only Details column. |
+| EF Core | **Workflow actions on each row** (`/examples/row-extras`): open trades, never cached. | [Row extras](#row-extras-enrich): buttons for the actions a workflow service allows on each trade. A trade over its desk's limit must be escalated and released before it can be confirmed. Actions change the trade in Postgres (escalations are kept in memory only). |
+| Raw SQL | **Trades over raw SQL** (`/grids/trades-sql`): one hand-written query through Npgsql (`ServerGrid.Sql`), with filters, sorts, paging and grouping added around it. | The same columns and behaviour as the EF Core grid; the trigram search written in SQL; the memory cache. |
+| GridAdapter | **Traders from a service method** (`/grids/traders`): an adapter over an existing service method with its own criteria object ([Bespoke sources](#bespoke-sources-gridadaptert)). | Capabilities limited to what the service supports; its Blazor page, `TradersPage.razor`, is the plain typed page to copy. |
 
-The two trade grids have the same columns and behaviour. `Grids:MemoryCache` in `appsettings.json` (on by default) holds them in
-memory, reloaded every 5 minutes; set it to `false` to send every operation to Postgres. Either way quick search runs
-in Postgres and finds trader names, typos allowed (`pg_trgm` similarity): "Mia Jonson" finds Mia Johnson, closest
-first. Trader names link to `/traders/{id}`.
-
-The **desk blotter** (`/blotter`, in both apps) is the trades grid inside a page of its own: a desk picker, a date and
-an "open trades only" box above the grid narrow it ([page filters](#page-filters)), and a page-only Details column
-shows the clicked trade.
-
-The **trade queue** (`/queue`, in both apps) lists open trades with buttons for what the workflow allows on each
-([row extras](#row-extras-enrich)). Confirm, settle or cancel a trade and it moves on; a trade over its desk's limit
-must be escalated and released first. Actions change the trade in Postgres (escalations are kept in memory only).
+`Grids:MemoryCache` in `appsettings.json` (on by default) holds the two trades grids in memory, reloaded every 5
+minutes; set it to `false` to send every operation to Postgres. Either way quick search runs in Postgres and finds
+trader names, typos allowed (`pg_trgm` similarity): "Elijah Andersen" finds Elijah Anderson, closest first.
 
 ## Define a grid
 
@@ -320,7 +313,10 @@ sorting on this column, only this desk) but never widen it: the server validates
 | Turn sorting or filtering off | `sortable: false`, `filter: false` in an override | `Sortable="false"`, `Filterable="false"` |
 | Reorder, drop or add columns | `customizeColumns={(columns, schema) => [...]}` | page-only `<GridColumn>` (no `Key`); order follows the schema |
 | Page filters | `externalFilter={...}` | `ExternalFilter="..."` |
+| Toolbar parts anywhere on the page | `<GridSearch grid={grid} />`, `useGridSearch(grid)` | `<GridSearch Grid="_handle" />` |
+| Your own toolbar layout | `toolbar={(grid) => ...}` | `<Toolbar>...</Toolbar>` |
 | Extra toolbar content | `toolbarContent` | `<ToolbarContent>` |
+| Restyle the toolbar | your CSS on `sg-` classes; `--sg-*` properties | `--sg-*` properties; `::deep` rules |
 | Links | anchors, or `renderLink` for the router's link | anchors, or a `CellTemplate` |
 | Grouping and aggregation | yes | not yet |
 | Pinning | left and right | left only |
@@ -345,8 +341,64 @@ return <ServerGrid gridId="trades" externalFilter={externalFilter} />;
 <ServerGrid TItem="Trade" Grid="trades" ExternalFilter="@(new SetFilter("desk", [_desk]))" />
 ```
 
-The blotter in both sample apps ([Blotter.tsx](samples/sample-web/app/blotter/Blotter.tsx),
-[BlotterPage.razor](samples/ServerGrid.Sample.Api/Components/Pages/BlotterPage.razor)) is the page to copy.
+The page-filters example in both sample apps
+([PageFiltersExample.tsx](samples/sample-web/app/examples/page-filters/PageFiltersExample.tsx),
+[PageFiltersExample.razor](samples/ServerGrid.Sample.Api/Components/Pages/PageFiltersExample.razor)) is the page to
+copy.
+
+### Toolbar and search
+
+The toolbar is made of parts: title, search box, status (row count) and "Clear filters". By default the grid lays them
+out itself. A page that wants another layout places the same parts where it likes, such as the search box among its
+page filters, or wires a box of its own to the grid. Either way it is the grid's one search: "Clear filters" empties
+it, and the grid searches once typing pauses.
+
+```tsx
+// React: make the grid in the page, then place its parts anywhere.
+const grid = useServerGrid({ gridId: 'trades', externalFilter });
+return (
+  <>
+    <form className="filters">
+      <GridSearch grid={grid} className="my-search" placeholder="Search traders…" />
+      {/* or a box of your own: <input {...useGridSearch(grid).inputProps} className="my-search" /> */}
+      ...
+    </form>
+    <ServerGrid grid={grid} toolbar={(g) => <><GridStatus grid={g} /><GridClearFilters grid={g} /></>} />
+  </>
+);
+```
+
+```razor
+@* Blazor: give the grid a handle, and its parts the same handle. *@
+<GridSearch Grid="_trades" class="my-search" Placeholder="Search traders…" />
+<ServerGrid TItem="Trade" Grid="trades" Handle="_trades">
+    <Toolbar><GridStatus /> <GridClearFilters /></Toolbar>   @* parts inside the grid find it themselves *@
+    <ChildContent>...columns...</ChildContent>
+</ServerGrid>
+@code { private readonly GridHandle _trades = new(); }
+```
+
+`toolbar={false}` (React) or `ShowToolbar="false"` (Blazor) drops the toolbar. When the search text lives elsewhere,
+such as in the URL, pass it in: `quickSearch` with `onQuickSearchChange` (React), `@bind-QuickSearch` (Blazor). In
+Blazor, a `<Toolbar>` replaces the title, search, status and "Clear filters"; the grid's own "Clear sort" and "Columns"
+stay at its end.
+
+**Styles.** In React the component's default styles have no specificity (`:where()`), so any rule of the page's own on
+the `sg-` classes wins, without `!important`; `unstyled` leaves them out. Both front ends read CSS custom properties
+for the common things, set on the grid or any element around it:
+
+```css
+.my-grid { --sg-accent: #0f766e; --sg-border: #d0d7de; --sg-radius: 4px; }
+```
+
+React: `--sg-accent`, `--sg-border`, `--sg-radius`, `--sg-muted`, `--sg-error`, `--sg-gap`, `--sg-font-size`,
+`--sg-control-bg`, `--sg-control-padding` (the parts' styles apply inside `.sg-server-grid`; style parts placed
+elsewhere yourself). Blazor: `--sg-font`, `--sg-fg`, `--sg-bg`, `--sg-accent`, `--sg-border`, `--sg-radius`,
+`--sg-toolbar-bg`, `--sg-control-border`, `--sg-control-radius`, `--sg-control-height`, `--sg-cell-border`, `--sg-link`,
+`--sg-header-bg`, `--sg-header-fg`, `--sg-row-hover`, `--sg-row-alt`, `--sg-selected-row`; the parts keep their look
+outside the grid, and take the properties from any element around them. For anything else, write `::deep` rules in the
+page's isolated CSS from an element of the page around the grid (`CssClass` adds classes to the grid's root).
+AG Grid's own look is set by its theme (`gridOptions.theme`).
 
 ### Row extras: `Enrich`
 
@@ -397,8 +449,9 @@ const customizeColumns = useCallback((columns: ColDef[]) => [...columns, {
 </ServerGrid>
 ```
 
-The trade queue in both sample apps ([Queue.tsx](samples/sample-web/app/queue/Queue.tsx),
-[QueuePage.razor](samples/ServerGrid.Sample.Api/Components/Pages/QueuePage.razor), with
+The row-extras example in both sample apps
+([RowExtrasExample.tsx](samples/sample-web/app/examples/row-extras/RowExtrasExample.tsx),
+[RowExtrasExample.razor](samples/ServerGrid.Sample.Api/Components/Pages/RowExtrasExample.razor), with
 [TradeQueueGrid.cs](samples/ServerGrid.Sample.Api/Grids/TradeQueueGrid.cs) and
 [TradeWorkflow.cs](samples/ServerGrid.Sample.Api/Data/TradeWorkflow.cs)) is the page to copy: trades over their
 desk's limit must be escalated before they can be confirmed, which only the workflow service knows.
@@ -430,8 +483,8 @@ hook's. `onError(error, context)` reports failures, with `context.kind` of `'sch
 Link columns render plain anchors with the `sg-link` class. To navigate client-side, pass `renderLink`, which is
 given the `href`, `className` and text of each link: `renderLink={(link) => <Link {...link} />}` with Next.js, or
 `({ href, ...rest }) => <Link to={href} {...rest} />` with React Router. `locale` sets the number formatting of cells
-and the row count (default `en-US`, so server and browser render the same), and `searchPlaceholder` the search box's
-placeholder.
+and the row count (default `en-US`, so server and browser render the same), and `searchPlaceholder` the default
+toolbar's search placeholder. The toolbar's parts and styles: [Toolbar and search](#toolbar-and-search).
 
 ### Blazor (Interactive Server)
 
@@ -449,8 +502,9 @@ or on `<Routes>` for the whole app). It reads rows in process, so it needs no HT
 ```
 
 A `GridColumn` with a `Key` or `Property` restyles that schema column; one with neither is a page-only column, shown
-after the schema's (first when pinned), never sorted or filtered. `ToolbarContent` adds to the toolbar (as a child
-element it needs the columns inside `<ChildContent>`, as for any component with two templates), and `OnRowClick`
+after the schema's (first when pinned), never sorted or filtered. `ToolbarContent` adds to the toolbar and `Toolbar`
+replaces its parts ([Toolbar and search](#toolbar-and-search)); as child elements they need the columns inside
+`<ChildContent>`, as for any component with two templates. `OnRowClick`
 reports the clicked row. Rows carry only what the grid's columns read (from EF Core and SQL sources), so a
 `CellTemplate` should read other members through a column of their own, hidden if need be.
 

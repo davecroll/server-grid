@@ -1,0 +1,9 @@
+.example-header { margin-bottom: 10px; font-size: 13px; color: #555; }
+.example-header p { margin: 0 0 3px; }
+.crumbs { font-size: 14px; font-weight: 600; color: #111; }
+.example-header a { color: #1a56db; text-decoration: none; }
+.meta { color: #777; }
+.data-access {
+    display: inline-block; padding: 1px 8px; border-radius: 999px; background: #e8eefc; color: #1e3a8a;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+}

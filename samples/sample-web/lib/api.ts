@@ -7,22 +7,6 @@ export const API_URL = (process.env.API_URL || 'http://localhost:5100').replace(
 /** Optional base URL of the Blazor sample, for "compare with Blazor" links. */
 export const BLAZOR_URL = process.env.BLAZOR_URL?.replace(/\/+$/, '') || undefined;
 
-/** Short descriptions of the sample grids registered by ServerGrid.Sample.Api. */
-/**
- * Where a grid is shown: its own page when the sample has one (the queue's buttons live there), otherwise the generic
- * grid page, which shows the columns only. The same path serves both apps.
- */
-export function gridPagePath(gridId: string): string {
-  return gridId === 'trade-queue' ? '/queue' : `/grids/${encodeURIComponent(gridId)}`;
-}
-
-export const SAMPLE_GRIDS: Record<string, string> = {
-  trades: 'EF Core over Postgres. Quick search finds trader names, typos allowed, closest first.',
-  'trades-sql': 'The same grid over raw SQL through ADO.NET (ServerGrid.Sql), with the same trader-name search.',
-  traders: 'A GridAdapter over an existing service method: filters, sort and paging become its search criteria.',
-  'trade-queue': 'Open trades, with the actions a workflow service allows on each (Enrich), as buttons.',
-};
-
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status?: number; message: string };
 
 const serverClient = createServerGridClient({

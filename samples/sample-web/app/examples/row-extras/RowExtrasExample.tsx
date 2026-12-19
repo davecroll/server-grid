@@ -25,11 +25,11 @@ async function runAction(id: number, action: string): Promise<string | undefined
 }
 
 /**
- * Open trades with workflow buttons. The rows come from the database; the buttons come from the "workflow" extra,
- * which a service outside the database computes for each page of rows. After an action the grid reloads, so the
- * row shows its new status and actions (or leaves the queue).
+ * Row extras: the rows come from the database; the buttons come from the "workflow" extra, which a service outside
+ * the database computes for each page of rows (TradeQueueGrid.cs). After an action the grid reloads, so the row shows
+ * its new status and actions, or leaves the grid.
  */
-export function Queue({ initialSchema }: { initialSchema: GridSchema }) {
+export function RowExtrasExample({ initialSchema }: { initialSchema: GridSchema }) {
   const [message, setMessage] = useState<string | null>(null);
 
   const customizeColumns = useCallback(
@@ -69,10 +69,10 @@ export function Queue({ initialSchema }: { initialSchema: GridSchema }) {
   );
 
   return (
-    <div className="grid-page">
+    <>
       <p className="grid-desc">
-        Open trades. The buttons come from a workflow service, not the query: trades over their desk&apos;s risk limit
-        must be escalated before they can be confirmed, and escalations live only in that service.
+        Try it: a trade over its desk&apos;s limit must be escalated, then released, before it can be confirmed. The
+        escalation is kept only by the workflow service, yet the row&apos;s buttons follow it.
       </p>
       {message && (
         <p className="row-details" role="status">
@@ -90,6 +90,6 @@ export function Queue({ initialSchema }: { initialSchema: GridSchema }) {
         onError={(error) => setMessage(isServerGridError(error) ? error.message : String(error))}
         height="100%"
       />
-    </div>
+    </>
   );
 }

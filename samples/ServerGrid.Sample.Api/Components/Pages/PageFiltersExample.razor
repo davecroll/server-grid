@@ -1,0 +1,85 @@
+@page "/examples/page-filters"
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<TradesDb> DbFactory
+
+@*
+    Page filters and the grid's parts laid out by the page, over the trades grid:
+    - the page's own controls (desk, date, open trades only) narrow the grid through ExternalFilter;
+    - the grid's search box (GridSearch, given the grid's handle) sits with them; the Toolbar slot keeps the others;
+    - a page-only Details column, and no desk column (the page picks the desk);
+    - the grid restyled from this page's CSS (PageFiltersExample.razor.css).
+*@
+<PageTitle>Page filters · ServerGrid examples</PageTitle>
+
+<ExampleFrame Path="/examples/page-filters">
+    <form class="page-filters" @onsubmit:preventDefault>
+        <GridSearch Grid="_trades" class="page-search" Placeholder="Search traders…" />
+        <label>
+            Desk
+            <select @bind="_desk">
+                @foreach (var desk in _desks)
+                {
+                    <option>@desk</option>
+                }
+            </select>
+        </label>
+        <label>Traded from <input type="date" @bind="_from" /></label>
+        <label><input type="checkbox" @bind="_openOnly" /> Open trades only</label>
+    </form>
+    @if (_selected is { } trade)
+    {
+        <p class="row-details">
+            Trade #@trade.Id: @trade.Side @trade.Quantity.ToString("N0") @trade.Instrument.Ticker at @trade.Price.ToString("N2"),
+            booked by @trade.Trader.Name.
+            <button type="button" class="row-action" @onclick="() => _selected = null">Close</button>
+        </p>
+    }
+
+    @if (_desks.Count > 0)
+    {
+        @* An element of this page around the grid, for its ::deep rules. *@
+        <div class="filters">
+            <ServerGrid TItem="Trade" Grid="trades" Handle="_trades" ExternalFilter="Filter" CssClass="filters-grid"
+                        Height="calc(100vh - 13rem)">
+                <Toolbar>
+                    <strong class="toolbar-title">Trades · @_desk</strong>
+                    <GridStatus />
+                    <GridClearFilters />
+                </Toolbar>
+                <ChildContent>
+                    @* A page-only column: no Key or Property, just a template. Pinned puts it first. *@
+                    <GridColumn Pinned="true" Width="90">
+                        <CellTemplate>
+                            <button type="button" class="row-action" @onclick="() => _selected = context">Details</button>
+                        </CellTemplate>
+                    </GridColumn>
+                    @* The page picks the desk, so its column is hidden and can't be filtered here. *@
+                    <GridColumn Property="@(t => t.Desk)" Hidden="true" Filterable="false" />
+                </ChildContent>
+            </ServerGrid>
+        </div>
+    }
+</ExampleFrame>
+
+@code {
+    // Connects the grid to its search box above it.
+    private readonly GridHandle _trades = new();
+    private List<string> _desks = [];
+    private string? _desk;
+    private DateOnly? _from;
+    private bool _openOnly;
+    private Trade? _selected;
+
+    /// <summary>ANDed with the grid's own filters. Built on every render: the grid reloads only when its value changes.</summary>
+    private GridFilter? Filter => GridFilter.All(
+        _desk is null ? null : new SetFilter("desk", [_desk]),
+        _from is { } from ? new ConditionFilter("tradeDate", FilterOperator.GreaterThanOrEqual, from) : null,
+        _openOnly ? new SetFilter("status", ["Settled", "Cancelled"], Exclude: true) : null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _desks = await db.Trades.Select(t => t.Desk).Distinct().OrderBy(d => d).ToListAsync();
+        _desk = _desks.FirstOrDefault();
+    }
+}

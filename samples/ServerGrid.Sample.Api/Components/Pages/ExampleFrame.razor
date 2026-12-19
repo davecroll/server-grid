@@ -1,0 +1,11 @@
+@* The page chrome around an example: its header (ExampleHeader), then the page. *@
+<div class="page">
+    <ExampleHeader Path="@Path" />
+    @ChildContent
+</div>
+
+@code {
+    /// <summary>The page's path, as in <see cref="Examples"/>.</summary>
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

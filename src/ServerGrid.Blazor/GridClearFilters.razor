@@ -1,0 +1,12 @@
+@inherits GridPart
+
+@* Clears the grid's column filters and search text; disabled when there are none. *@
+<button type="button" class="@CssClass("sg-btn")" @attributes="OtherAttributes"
+        disabled="@(Target is not { HasActiveFilters: true })" @onclick="() => Target?.ClearFiltersAsync() ?? Task.CompletedTask">
+    @(ChildContent ?? (RenderFragment)(b => b.AddContent(0, "Clear filters")))
+</button>
+
+@code {
+    /// <summary>The button's text. Default "Clear filters".</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

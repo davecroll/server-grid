@@ -1,4 +1,15 @@
 .sg-root {
+    /* The look, set in one place: override any of these on the grid (CssClass) or an ancestor. */
+    --sg-font: 13px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --sg-fg: #1f1f1f;
+    --sg-bg: #fff;
+    --sg-radius: 6px;
+    --sg-toolbar-bg: #fbfbfb;
+    --sg-control-border: #c4c4c4;
+    --sg-control-radius: 4px;
+    --sg-control-height: 28px;
+    --sg-cell-border: #ececec;
+    --sg-link: #1a56db;
     --sg-border: #d9d9d9;
     --sg-header-bg: #f3f3f3;
     --sg-header-fg: #333;
@@ -9,37 +20,31 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    font: 13px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    color: #1f1f1f;
+    font: var(--sg-font);
+    color: var(--sg-fg);
     border: 1px solid var(--sg-border);
-    border-radius: 6px;
-    background: #fff;
+    border-radius: var(--sg-radius);
+    background: var(--sg-bg);
     overflow: visible;
 }
 
 /* ---- toolbar -------------------------------------------------------------- */
 .sg-toolbar {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 10px; border-bottom: 1px solid var(--sg-border); background: #fbfbfb;
-    border-radius: 6px 6px 0 0;
+    padding: 8px 10px; border-bottom: 1px solid var(--sg-border); background: var(--sg-toolbar-bg);
+    border-radius: var(--sg-radius) var(--sg-radius) 0 0;
 }
 .sg-title { font-weight: 600; font-size: 14px; margin-right: 6px; }
-.sg-search {
-    display: flex; align-items: center; gap: 6px; padding: 0 8px;
-    border: 1px solid #c4c4c4; border-radius: 4px; background: #fff; color: #666; height: 28px; min-width: 260px;
-}
-.sg-search:focus-within { outline: 2px solid var(--sg-accent); outline-offset: -1px; }
-.sg-search input { border: 0; outline: 0; flex: 1; font: inherit; background: transparent; color: #1f1f1f; height: 100%; }
 .sg-btn {
-    height: 28px; padding: 0 10px; font: inherit; font-size: 12.5px; border: 1px solid #c4c4c4; border-radius: 4px;
-    background: #fff; cursor: pointer; color: #1f1f1f;
+    height: var(--sg-control-height); padding: 0 10px; font: inherit; font-size: 12.5px;
+    border: 1px solid var(--sg-control-border); border-radius: var(--sg-control-radius);
+    background: var(--sg-bg); cursor: pointer; color: var(--sg-fg);
 }
 .sg-btn:hover:not(:disabled) { background: #f0f0f0; }
 .sg-btn:disabled { color: #a8a8a8; cursor: default; }
 .sg-btn-open { background: #e8e8e8; }
 .sg-caret { font-size: 10px; margin-left: 2px; }
 .sg-spacer { flex: 1; }
-.sg-status-inline { color: #555; font-size: 12.5px; display: inline-flex; align-items: center; gap: 8px; }
 
 .sg-menu-anchor { position: relative; }
 .sg-dropdown {
@@ -67,7 +72,7 @@
 .sg-chip button:hover { background: rgba(0,0,0,.08); }
 
 /* ---- viewport & table ------------------------------------------------------ */
-.sg-viewport { overflow: auto; position: relative; outline: none; background: #fff; overscroll-behavior: contain; }
+.sg-viewport { overflow: auto; position: relative; outline: none; background: var(--sg-bg); overscroll-behavior: contain; }
 /* No CSS containment here: it would create a stacking context and put the header menus below the click-away backdrop. */
 .sg-viewport:focus-visible { box-shadow: inset 0 0 0 2px rgba(16,124,65,.35); }
 .sg-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; min-width: 100%; }
@@ -111,8 +116,8 @@
 .sg-row-selected .sg-cell { background: var(--sg-selected-row); }
 .sg-cell {
     height: var(--sg-row-height); box-sizing: border-box; padding: 0 8px;
-    border-right: 1px solid #ececec; border-bottom: 1px solid #ececec;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; cursor: cell;
+    border-right: 1px solid var(--sg-cell-border); border-bottom: 1px solid var(--sg-cell-border);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--sg-bg); cursor: cell;
     font-variant-numeric: tabular-nums;
 }
 .sg-cell.sg-frozen { position: sticky; left: 0; z-index: 2; border-right: 1px solid #cfcfcf; }
@@ -139,11 +144,6 @@
 .sg-status-sep { color: #aaa; }
 .sg-status-muted { color: #888; }
 
-.sg-spinner {
-    width: 12px; height: 12px; border-radius: 50%; border: 2px solid #cfe3d6; border-top-color: var(--sg-accent);
-    animation: sg-spin .7s linear infinite; display: inline-block;
-}
-@keyframes sg-spin { to { transform: rotate(360deg); } }
 
 /* ---- overlays -------------------------------------------------------------- */
 .sg-backdrop { position: fixed; inset: 0; z-index: 50; background: transparent; }
@@ -161,5 +161,5 @@
     background-repeat: repeat-y, repeat;
 }
 
-.sg-link { color: #1a56db; text-decoration: none; }
+.sg-link { color: var(--sg-link); text-decoration: none; }
 .sg-link:hover { text-decoration: underline; }
